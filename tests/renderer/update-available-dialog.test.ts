@@ -4,7 +4,7 @@ import { createElement } from 'react'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import type { DownloadProgress, UpdateInfo } from '@shared/types'
+import type { DownloadProgress, UpdateError, UpdateInfo } from '@shared/types'
 
 type Listener<T> = (data: T) => void
 
@@ -21,7 +21,7 @@ const info: UpdateInfo = {
 const listeners = vi.hoisted(() => ({
   available: undefined as Listener<UpdateInfo> | undefined,
   progress: undefined as Listener<DownloadProgress> | undefined,
-  error: undefined as Listener<{ message: string }> | undefined
+  error: undefined as Listener<UpdateError> | undefined
 }))
 
 const openExternal = vi.hoisted(() => vi.fn())
@@ -43,7 +43,7 @@ vi.mock('@/lib/ipc', () => ({
         return () => {}
       },
       onUpdateDownloaded: () => () => {},
-      onError: (cb: Listener<{ message: string }>) => {
+      onError: (cb: Listener<UpdateError>) => {
         listeners.error = cb
         return () => {}
       },
@@ -293,6 +293,18 @@ describe('UpdateAvailableDialog content', () => {
 
     expect(screen.getByRole('dialog', { description: "Couldn't check for updates" })).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
+  })
+
+  it('a verification failure shows "Couldn\'t verify the update" with only Close', () => {
+    openWith({})
+    fireEvent.click(screen.getByRole('button', { name: 'Update now' }))
+
+    act(() => listeners.error?.({ message: "Couldn't verify the update", retry: false }))
+
+    expect(screen.getByRole('dialog', { description: "Couldn't verify the update" })).toBeTruthy()
+    expect(screen.getAllByRole('button').map((button) => button.textContent?.trim())).toEqual([
+      'Close'
+    ])
   })
 
   it('without a summary, shows the sanitized full release notes', () => {

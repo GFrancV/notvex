@@ -176,6 +176,12 @@ export interface DownloadProgress {
   total: number
 }
 
+export interface UpdateError {
+  message: string
+  /** Set by main when it knows; otherwise the renderer offers Retry only for a failed download. */
+  retry?: boolean
+}
+
 export const CURRENT_VERSION_MAJ = 1
 export const CURRENT_VERSION_MIN = 0
 
@@ -332,7 +338,7 @@ export interface NotvexAPI {
     onUpdateNotAvailable(callback: () => void): () => void
     onDownloadProgress(callback: (progress: DownloadProgress) => void): () => void
     onUpdateDownloaded(callback: () => void): () => void
-    onError(callback: (error: { message: string }) => void): () => void
+    onError(callback: (error: UpdateError) => void): () => void
     checkNow(): Promise<IpcResult<string | null>>
     /** Like checkNow, but main skips it (data null) when checkUpdatesOnStartup is off. */
     checkOnStartup(): Promise<IpcResult<string | null>>

@@ -118,7 +118,11 @@ export function UpdateAvailableDialog({ ready }: UpdateAvailableDialogProps): Re
         setState((prev) =>
           prev === null
             ? prev
-            : { phase: 'error', message: err.message, retry: prev.phase === 'downloading' }
+            : {
+                phase: 'error',
+                message: err.message,
+                retry: err.retry ?? prev.phase === 'downloading'
+              }
         )
       )
     ]
