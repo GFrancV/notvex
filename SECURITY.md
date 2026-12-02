@@ -19,6 +19,26 @@ Notvex checks GitHub for a new version on startup. If you turn that off
 (**Settings → Updates**), you won't be told about security fixes:
 check manually from **Settings → About** to stay on the latest version.
 
+## Verified updates
+
+Since v0.4.0, Notvex installs an update only if the release's `latest.yml`
+(`latest-mac.yml` on macOS, `latest-linux.yml` on Linux) carries an OpenSSH
+signature from one of the keys below, and the downloaded file's name, sha512 and
+version match that signed file. The keys are kept outside GitHub, so control of
+the GitHub account or a CI token isn't enough to ship an update. A missing or
+invalid signature means the update isn't installed. A new key is trusted only
+through a release signed by a key already listed here.
+
+Update keys, in `allowed_signers` format:
+
+```
+notvex namespaces="notvex-update" sk-ssh-ed25519@openssh.com AAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29tAAAAILw2sLgfq5C5WYbdEfiMoAXNum4FMwjrVq+41G+ah1WkAAAAEXNzaDpub3R2ZXgtdXBkYXRl
+notvex namespaces="notvex-update" sk-ssh-ed25519@openssh.com AAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29tAAAAIPG66hNcl4EJa5Oxoa4WUKFiuYvAk+n94dVQlvrErO4kAAAAEXNzaDpub3R2ZXgtdXBkYXRl
+```
+
+To check a release by hand, see
+[Verify downloads](https://notvex.vercel.app/docs/verify-downloads#update-signature).
+
 ## Reporting a Vulnerability
 
 Please **do not** open a public GitHub issue for security vulnerabilities.
