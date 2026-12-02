@@ -7,6 +7,7 @@ import {
   clearUpdateSilences,
   dismissUpdateForSession,
   downloadUpdate,
+  installUpdate,
   snoozeUpdate
 } from './updater'
 
@@ -64,7 +65,7 @@ export function registerUpdaterHandlers(): void {
 
   handle('updater:install-now', () => {
     try {
-      autoUpdater.quitAndInstall(false, true)
+      installUpdate()
       return ok(null)
     } catch (e) {
       return fail(e)

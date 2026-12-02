@@ -1,16 +1,30 @@
 import type { EventEmitter } from 'node:events'
+import { existsSync } from 'node:fs'
+import { mkdtemp, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 
 import type { BrowserWindow } from 'electron'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest'
 
 // autoUpdater is app-wide, but createWindow() calls initAutoUpdater() once per
 // window — and macOS `activate` creates more than one.
 
 const netFetch = vi.hoisted(() => vi.fn())
+type Handler = (event: unknown, ...args: unknown[]) => unknown
+const ipcHandlers = vi.hoisted(() => new Map<string, Handler>())
 const prefs = vi.hoisted(() => ({ getPref: vi.fn(), setPref: vi.fn() }))
+const verifySignature = vi.hoisted(() => vi.fn())
 
-vi.mock('electron', () => ({ app: { isPackaged: true }, net: { fetch: netFetch } }))
+vi.mock('electron', () => ({
+  app: { isPackaged: true },
+  net: { fetch: netFetch },
+  ipcMain: { handle: (channel: string, fn: Handler) => void ipcHandlers.set(channel, fn) }
+}))
 vi.mock('@main/prefs/prefs', () => prefs)
+// The signature format has its own tests; here a release is signed when its .sig says so
+vi.mock('@main/updater/update-signature', () => ({ verifyUpdateSignature: verifySignature }))
 
 vi.mock('electron-updater', async () => {
   const { EventEmitter } = await import('node:events')
@@ -40,6 +54,51 @@ function fakeWindow(): {
   return { win, sent, payloads, destroy: () => (destroyed = true) }
 }
 
+const INSTALLER = 'installer bytes'
+// sha512 of INSTALLER in base64, the form latest.yml uses
+const INSTALLER_SHA512 =
+  'aGAVSs3gUI7EOECqy6O47irnMB4LBsKdTksxlv+vfBWRnBnMFp0LQW2dVaLhsHhyGgJOTH3hISe3fcxk0DSv/w=='
+const GOOD_SIG = 'signed by an update key'
+
+function latestYml(version: string, sha512: string): string {
+  return `version: ${version}
+files:
+  - url: notvex-${version}-setup.exe
+    sha512: ${sha512}
+path: notvex-${version}-setup.exe
+sha512: ${sha512}
+`
+}
+
+// Named like electron-updater names it: after the url in its own update file
+async function downloadedInstaller(
+  content = INSTALLER,
+  name = 'notvex-1.2.3-setup.exe'
+): Promise<string> {
+  const file = join(await mkdtemp(join(tmpdir(), 'notvex-update-')), name)
+  await writeFile(file, content)
+  return file
+}
+
+// Serves the release's update file and its signature; a missing one answers 404 like GitHub
+function release({ yml, sig }: { yml?: string; sig?: string }): void {
+  verifySignature.mockImplementation(
+    (_message: unknown, signature: unknown) => signature === GOOD_SIG
+  )
+  netFetch.mockImplementation(async (url: string) => {
+    const body = url.endsWith('.yml.sig') ? sig : url.endsWith('.yml') ? yml : undefined
+    return body === undefined ? new Response('Not Found', { status: 404 }) : new Response(body)
+  })
+}
+
+async function emitVerifiedDownload(autoUpdater: EventEmitter): Promise<void> {
+  release({ yml: latestYml('1.2.3', INSTALLER_SHA512), sig: GOOD_SIG })
+  autoUpdater.emit('update-downloaded', {
+    version: '1.2.3',
+    downloadedFile: await downloadedInstaller()
+  })
+}
+
 describe('initAutoUpdater across windows (issue #36)', () => {
   let autoUpdater: EventEmitter
   let initAutoUpdater: typeof import('@main/updater/updater').initAutoUpdater
@@ -66,25 +125,31 @@ describe('initAutoUpdater across windows (issue #36)', () => {
     expect(autoUpdater.listenerCount('update-downloaded')).toBe(1)
   })
 
-  it('sends updater events to the newest window only', () => {
+  it('sends updater events to the newest window only', async () => {
     const first = fakeWindow()
     initAutoUpdater(first.win)
     first.destroy()
     const second = fakeWindow()
     initAutoUpdater(second.win)
 
-    autoUpdater.emit('update-downloaded')
+    await emitVerifiedDownload(autoUpdater)
 
-    expect(second.sent).toEqual(['updater:update-downloaded'])
+    await vi.waitFor(() => expect(second.sent).toEqual(['updater:update-downloaded']))
     expect(first.sent).toEqual([])
   })
 
-  it('drops updater events while no window is alive', () => {
+  // Sending to a destroyed window throws; awaiting the listener itself surfaces that as a rejection
+  it('drops updater events while no window is alive', async () => {
     const only = fakeWindow()
     initAutoUpdater(only.win)
     only.destroy()
+    release({ yml: latestYml('1.2.3', INSTALLER_SHA512), sig: GOOD_SIG })
+    const [onDownloaded] = autoUpdater.listeners('update-downloaded')
+    const event = { version: '1.2.3', downloadedFile: await downloadedInstaller() }
 
-    expect(() => autoUpdater.emit('update-downloaded')).not.toThrow()
+    await expect(Promise.resolve(onDownloaded?.(event))).resolves.toBeUndefined()
+    expect(verifySignature).toHaveBeenCalled()
+    expect(only.sent).toEqual([])
   })
 })
 
@@ -380,5 +445,225 @@ describe('error messages', () => {
     autoUpdater.emit('error', new Error('net::ERR_INTERNET_DISCONNECTED'))
 
     expect(w.payloads.at(-1)).toEqual({ message: "Couldn't check for updates" })
+  })
+})
+
+describe('update verification', () => {
+  let autoUpdater: EventEmitter
+  let initAutoUpdater: typeof import('@main/updater/updater').initAutoUpdater
+  let registerUpdaterHandlers: typeof import('@main/updater/ipc').registerUpdaterHandlers
+  let rendererIndexPath: string
+
+  beforeEach(async () => {
+    vi.resetModules()
+    netFetch.mockReset()
+    verifySignature.mockReset()
+    ;({ autoUpdater } = (await import('electron-updater')) as unknown as {
+      autoUpdater: EventEmitter
+    })
+    autoUpdater.removeAllListeners()
+    ;({ initAutoUpdater } = await import('@main/updater/updater'))
+    // The IPC module chain is slow to import cold; here it doesn't count against a test's time
+    ;({ registerUpdaterHandlers } = await import('@main/updater/ipc'))
+    ;({ rendererIndexPath } = await import('@main/security/url-guard'))
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  // install-now as a trusted renderer would call it; returns the quitAndInstall spy
+  function installNowHandler(): { installNow: () => unknown; quitAndInstall: Mock } {
+    registerUpdaterHandlers()
+    const quitAndInstall = vi.fn()
+    Object.assign(autoUpdater, { quitAndInstall, downloadUpdate: () => new Promise(() => {}) })
+    const installNow = (): unknown =>
+      ipcHandlers.get('updater:install-now')?.({
+        senderFrame: { url: pathToFileURL(rendererIndexPath).href }
+      })
+    return { installNow, quitAndInstall }
+  }
+
+  it('a verified download tells the window the update is ready', async () => {
+    const w = fakeWindow()
+    initAutoUpdater(w.win)
+
+    await emitVerifiedDownload(autoUpdater)
+
+    await vi.waitFor(() => expect(w.sent).toEqual(['updater:update-downloaded']))
+  })
+
+  it('a release without a signature sends "Couldn\'t verify the update"', async () => {
+    release({ yml: latestYml('1.2.3', INSTALLER_SHA512) })
+    const w = fakeWindow()
+    initAutoUpdater(w.win)
+
+    autoUpdater.emit('update-downloaded', {
+      version: '1.2.3',
+      downloadedFile: await downloadedInstaller()
+    })
+
+    await vi.waitFor(() => expect(w.sent).toEqual(['updater:error']))
+    expect(w.payloads[0]).toEqual({ message: "Couldn't verify the update", retry: false })
+  })
+
+  it('a signature that can\'t be downloaded sends "Couldn\'t verify the update"', async () => {
+    release({ yml: latestYml('1.2.3', INSTALLER_SHA512), sig: GOOD_SIG })
+    const served = netFetch.getMockImplementation()
+    netFetch.mockImplementation(async (url: string) => {
+      if (url.endsWith('.sig')) throw new Error('net::ERR_CONNECTION_RESET')
+      return served?.(url)
+    })
+    const w = fakeWindow()
+    initAutoUpdater(w.win)
+
+    autoUpdater.emit('update-downloaded', {
+      version: '1.2.3',
+      downloadedFile: await downloadedInstaller()
+    })
+
+    await vi.waitFor(() => expect(w.sent).toEqual(['updater:error']))
+    expect(w.payloads[0]).toEqual({ message: "Couldn't verify the update", retry: false })
+  })
+
+  it("a downloaded file that doesn't match the signed yml is refused", async () => {
+    release({ yml: latestYml('1.2.3', INSTALLER_SHA512), sig: GOOD_SIG })
+    const w = fakeWindow()
+    initAutoUpdater(w.win)
+
+    autoUpdater.emit('update-downloaded', {
+      version: '1.2.3',
+      downloadedFile: await downloadedInstaller('a different installer')
+    })
+
+    await vi.waitFor(() => expect(w.sent).toEqual(['updater:error']))
+    expect(w.payloads[0]).toEqual({ message: "Couldn't verify the update", retry: false })
+  })
+
+  // A replayed update file: genuinely signed, but for an older release
+  it('a signed yml for another version is refused', async () => {
+    release({ yml: latestYml('1.2.3', INSTALLER_SHA512), sig: GOOD_SIG })
+    const w = fakeWindow()
+    initAutoUpdater(w.win)
+
+    autoUpdater.emit('update-downloaded', {
+      version: '1.2.4',
+      downloadedFile: await downloadedInstaller()
+    })
+
+    await vi.waitFor(() => expect(w.sent).toEqual(['updater:error']))
+    expect(w.payloads[0]).toEqual({ message: "Couldn't verify the update", retry: false })
+  })
+
+  // electron-updater reuses a cached download whose hash still matches its own update file
+  it('a refused download deletes the cached file', async () => {
+    release({ yml: latestYml('1.2.3', INSTALLER_SHA512) })
+    const w = fakeWindow()
+    initAutoUpdater(w.win)
+    const downloadedFile = await downloadedInstaller()
+
+    autoUpdater.emit('update-downloaded', { version: '1.2.3', downloadedFile })
+
+    await vi.waitFor(() => expect(w.sent).toEqual(['updater:error']))
+    expect(existsSync(downloadedFile)).toBe(false)
+  })
+
+  it('install-now refuses unless the last download was verified', async () => {
+    const { installNow, quitAndInstall } = installNowHandler()
+    const w = fakeWindow()
+    initAutoUpdater(w.win)
+
+    expect(await installNow()).toMatchObject({ success: false })
+    expect(quitAndInstall).not.toHaveBeenCalled()
+
+    await emitVerifiedDownload(autoUpdater)
+    await vi.waitFor(() => expect(w.sent).toEqual(['updater:update-downloaded']))
+
+    expect(await installNow()).toMatchObject({ success: true })
+    expect(quitAndInstall).toHaveBeenCalledOnce()
+  })
+
+  // The name comes from electron-updater's own, unsigned update file; on Linux the .deb installer
+  // puts it in a root shell command
+  it("genuine bytes under a name the signed yml doesn't list are refused", async () => {
+    release({ yml: latestYml('1.2.3', INSTALLER_SHA512), sig: GOOD_SIG })
+    const w = fakeWindow()
+    initAutoUpdater(w.win)
+
+    autoUpdater.emit('update-downloaded', {
+      version: '1.2.3',
+      downloadedFile: await downloadedInstaller(INSTALLER, "x';id;'.deb")
+    })
+
+    await vi.waitFor(() => expect(w.sent).toEqual(['updater:error']))
+    expect(w.payloads[0]).toEqual({ message: "Couldn't verify the update", retry: false })
+  })
+
+  // electron-updater points its install at the new file before announcing it
+  it('a verified download stops counting once a new download starts', async () => {
+    const { installNow, quitAndInstall } = installNowHandler()
+    const w = fakeWindow()
+    initAutoUpdater(w.win)
+    await emitVerifiedDownload(autoUpdater)
+    await vi.waitFor(() => expect(w.sent).toEqual(['updater:update-downloaded']))
+    const updater = await import('@main/updater/updater')
+
+    void updater.downloadUpdate()
+
+    expect(await installNow()).toMatchObject({ success: false })
+    expect(quitAndInstall).not.toHaveBeenCalled()
+  })
+
+  it('a slow verification of an older download does not allow the newer one', async () => {
+    const { installNow, quitAndInstall } = installNowHandler()
+    verifySignature.mockImplementation((_message: unknown, sig: unknown) => sig === GOOD_SIG)
+    let releaseOlder = (): void => {}
+    const olderServed = new Promise<void>((resolve) => (releaseOlder = resolve))
+    netFetch.mockImplementation(async (url: string) => {
+      // 1.2.3 is genuinely signed but slow to fetch; 1.2.4 has no signature
+      if (!url.includes('/v1.2.3/')) return new Response('Not Found', { status: 404 })
+      await olderServed
+      return new Response(url.endsWith('.sig') ? GOOD_SIG : latestYml('1.2.3', INSTALLER_SHA512))
+    })
+    const w = fakeWindow()
+    initAutoUpdater(w.win)
+
+    autoUpdater.emit('update-downloaded', {
+      version: '1.2.3',
+      downloadedFile: await downloadedInstaller()
+    })
+    autoUpdater.emit('update-downloaded', {
+      version: '1.2.4',
+      downloadedFile: await downloadedInstaller(INSTALLER, 'notvex-1.2.4-setup.exe')
+    })
+    await vi.waitFor(() => expect(w.sent).toEqual(['updater:error']))
+    releaseOlder()
+    await vi.waitFor(() => expect(verifySignature).toHaveBeenCalledOnce())
+
+    expect(await installNow()).toMatchObject({ success: false })
+    expect(quitAndInstall).not.toHaveBeenCalled()
+  })
+
+  it('a signature download that stalls is refused after 15 seconds', async () => {
+    const downloadedFile = await downloadedInstaller()
+    vi.useFakeTimers()
+    // Like net.fetch, a stalled request only settles when its signal aborts
+    netFetch.mockImplementation(
+      (_url: string, init?: { signal?: AbortSignal }) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(init.signal?.reason))
+        })
+    )
+    const w = fakeWindow()
+    initAutoUpdater(w.win)
+
+    autoUpdater.emit('update-downloaded', { version: '1.2.3', downloadedFile })
+    await vi.advanceTimersByTimeAsync(14999)
+    expect(w.sent).toEqual([])
+
+    await vi.advanceTimersByTimeAsync(1)
+    vi.useRealTimers()
+    await vi.waitFor(() => expect(w.sent).toEqual(['updater:error']))
+    expect(w.payloads[0]).toEqual({ message: "Couldn't verify the update", retry: false })
   })
 })
