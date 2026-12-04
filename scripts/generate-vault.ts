@@ -1,17 +1,16 @@
-import { mkdirSync } from 'fs'
-import { dirname, resolve } from 'path'
-
-import { DEFAULT_PASSWORD, generateVault } from './lib/demo-vault'
+import { generateFromArgs } from './lib/demo-vault'
 
 async function main(): Promise<void> {
-  const vaultPath = resolve('.vaults/demo.nvx')
-  mkdirSync(dirname(vaultPath), { recursive: true })
-  const { mnemonic } = await generateVault(vaultPath)
+  const { vaultPath, password, mnemonic, real } = await generateFromArgs(
+    process.argv.slice(2),
+    process.cwd()
+  )
+  const kind = real ? 'Real vault' : 'Dev vault'
 
-  console.log(`Dev vault created (test data only, not for real notes)
+  console.log(`${kind} created (test data only, not for real notes)
 
 Path:            ${vaultPath}
-Password:        ${DEFAULT_PASSWORD}
+Password:        ${password}
 Recovery phrase: ${mnemonic}`)
 }
 
