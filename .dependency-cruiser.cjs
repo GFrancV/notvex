@@ -4,7 +4,7 @@ module.exports = {
     {
       name: 'renderer-no-vault-crypto',
       comment:
-        'CLAUDE.md: the renderer never imports crypto/vault/db modules or the crypto libraries directly. All crypto and DB operations go through IPC -> the main-process handlers (ipc-handlers.ts, <feature>/ipc.ts) -> vault/db modules.',
+        'The master key and decrypted data live only in main. The renderer reaches crypto and the database through IPC (main handlers -> vault/db modules), never by importing them.',
       severity: 'error',
       from: { path: '^src/renderer' },
       to: {
