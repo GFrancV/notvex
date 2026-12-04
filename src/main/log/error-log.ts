@@ -131,6 +131,7 @@ export function appendError(origin: string, event: ErrorLike | CrashDetails): vo
     ensureLogDir()
     const file = logFile()
     if (existsSync(file) && statSync(file).size > ROTATE_AT_BYTES) renameSync(file, `${file}.1`)
+    // Windows ignores file modes; there the per-user ACL on %APPDATA% protects the log.
     appendFileSync(file, `${formatEntry(origin, event)}\n`, { mode: 0o600 })
   } catch {
     /* swallowed by design */

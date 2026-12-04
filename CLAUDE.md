@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-**Read [`CONSTRAINTS.md`](./CONSTRAINTS.md) before starting work.** It's the enforced quality/security bar (types, lint, format, IPC/vault boundary, secrets/vuln scanning status, speed budget). Never weaken a rule in it to make a change pass — fix the change, or edit CONSTRAINTS.md in its own commit with a stated reason.
+**Never weaken a check to make a change pass** (a lint or dependency-cruiser rule, a test, the coverage floor): fix the change, or change the check in its own commit with a stated reason. Contributor workflow, test rules and the coverage floor are in [`CONTRIBUTING.md`](./CONTRIBUTING.md).
 
 ## What This Project Is
 
@@ -32,7 +32,7 @@ pnpm check:task     # validate + depcruise + lint:commits + test — run before 
 pnpm check:full     # check:task + coverage — review/CI
 ```
 
-`pnpm check:task` is the before-done gate. Gate tiers, speed budget and coverage floor are in [`CONSTRAINTS.md`](./CONSTRAINTS.md).
+`pnpm check:task` is the before-done gate. Test rules and the coverage floor are in [`CONTRIBUTING.md` § Tests](./CONTRIBUTING.md#tests).
 
 ## Architecture
 
@@ -63,7 +63,7 @@ The project uses electron-vite with three separate build targets. Directories ar
 
 **`src/shared/types.ts`** — TypeScript types shared across all three processes.
 
-**`tests/`** — Vitest tests, one folder per area mirroring `src/`: `tests/main/{vault,db,ipc,app}/`, `tests/preload/` and `tests/eslint-rules/` run in node, `tests/renderer/` in jsdom. One file per topic, not per module. Never colocate tests in `src/`. Placement and typecheck rules: [`CONSTRAINTS.md` § Test file location](./CONSTRAINTS.md#test-file-location).
+**`tests/`** — Vitest tests, one folder per area mirroring `src/`: `tests/main/{vault,db,ipc,app}/`, `tests/preload/` and `tests/eslint-rules/` run in node, `tests/renderer/` in jsdom. One file per topic, not per module. Never colocate tests in `src/`. Placement and typecheck rules: [`CONTRIBUTING.md` § Tests](./CONTRIBUTING.md#tests).
 
 ### IPC Pattern
 
