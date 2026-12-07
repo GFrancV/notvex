@@ -118,10 +118,10 @@ Installers are output to `dist/`.
 ### Check
 
 ```bash
-pnpm check:task   # typecheck, lint, format, IPC boundary check, commit messages and tests
+pnpm check   # typecheck, lint, format, IPC boundary check and tests
 ```
 
-Run it before opening a PR.
+Run it before opening a PR. Commit messages are checked on each commit and on the PR.
 
 ## Contributing
 

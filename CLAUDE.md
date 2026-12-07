@@ -28,11 +28,11 @@ pnpm test:<area>    # One folder under tests/: main, vault, db, ipc, app, preloa
 pnpm test:coverage  # Vitest with coverage
 pnpm doctor         # react-doctor scan (doctor:staged for staged files only)
 pnpm check:fast     # typecheck + lint — edit loop
-pnpm check:task     # validate + depcruise + lint:commits + test — run before calling work done
-pnpm check:full     # check:task + coverage — review/CI
+pnpm check          # validate + depcruise + test — run before calling work done
+pnpm check:full     # check + coverage — review
 ```
 
-`pnpm check:task` is the before-done gate. Test rules and the coverage floor are in [`CONTRIBUTING.md` § Tests](./CONTRIBUTING.md#tests).
+`pnpm check` is the before-done gate. Test rules and the coverage floor are in [`CONTRIBUTING.md` § Tests](./CONTRIBUTING.md#tests).
 
 ## Architecture
 
@@ -243,4 +243,4 @@ through Tailwind classes using the tokens above.
 5. **Optimistic updates:** UI updates immediately, IPC call follows, revert + toast on error
 6. **`sodium.memzero`** on any sensitive buffer when done with it
 7. **Comments: why only** — history goes in the commit/PR, not the code (see Code Style)
-8. **Run `pnpm check:task`** before considering any feature complete
+8. **Run `pnpm check`** before considering any feature complete
