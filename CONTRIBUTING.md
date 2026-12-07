@@ -18,12 +18,13 @@ Prerequisites and install steps are in the README's [Development](./README.md#de
 ## Making a change
 
 1. Fork the repository and branch from `main`: `fix/short-name` or `feat/short-name`, or `fix/issue-123-short-name` when there's an issue.
-2. Read [CLAUDE.md](./CLAUDE.md). Despite its name, it's the project guide for people and coding agents alike: architecture, the IPC pattern, code style, UI rules and security rules. [CONSTRAINTS.md](./CONSTRAINTS.md) is the quality bar the checks enforce.
+2. Read [CLAUDE.md](./CLAUDE.md). Despite its name, it's the project guide for people and coding agents alike: architecture, the IPC pattern, code style, UI rules and security rules.
 3. The rules that matter most:
    - The renderer never imports crypto, SQLCipher or vault code. Everything goes through IPC (main's handlers in `ipc-handlers.ts` and each feature's `ipc.ts` → `preload/index.ts` → `lib/ipc.ts`).
    - UI: reuse what's in `src/renderer/src/components/ui/`, use the semantic color tokens from `main.css`, no inline styles, dark mode only.
    - Copy: sentence case, and error messages start with "Couldn't …".
    - Tests go in `tests/`, in the folder that mirrors `src/`, never next to the code.
+   - Comments explain why, never history: issue numbers and "fixed in…" go in the commit or PR.
 
 ## Checks
 
@@ -33,7 +34,27 @@ pnpm check:task
 
 It runs typecheck, lint, format, the IPC boundary check, commit messages and the tests. CI runs the same checks on every pull request.
 
+`check:task` takes about 3 minutes, most of it typecheck (three `tsc` runs without incremental builds). While you work, `pnpm check:fast` or `pnpm lint` and `pnpm depcruise` are enough.
+
 `pnpm test:vault` and `pnpm test:main` derive keys with Argon2id and use a lot of memory. On a machine with little RAM, run the other areas (`pnpm test:renderer`, `pnpm test:db`, …) while you work.
+
+## Tests
+
+- Tests live in `tests/`, in the folder that mirrors the code (`tests/main/vault/` tests `src/main/vault/`), never in `src/`: lint, format and typecheck only cover `tests/**`. Split a file by topic once it grows past a few hundred lines; fixtures shared by several files go in a non-`.test.ts` module next to them (`tests/main/vault/helpers.ts`).
+- React tests go in `tests/renderer/` with a `// @vitest-environment jsdom` docblock. They typecheck under `tsconfig.web.json`; `tests/main/**`, `tests/preload/**` and `tests/eslint-rules/**` under `tsconfig.node.json`, which excludes `tests/renderer`.
+- Import source through the path aliases (`@main/…`, `@/…`) in `import`, `vi.mock` and `typeof import()` alike.
+- `vi.mock` is hoisted only within its own file. A shared harness can hold the mocks (`tests/main/ipc/confirmation-gates/harness.ts`) only when the tests import the mocked code dynamically; with static imports, keep `vi.mock` in each file.
+- A test that depends on effects re-running must pass `reactStrictMode: true` to `render`/`renderHook`. Wrapping the tree in `<StrictMode>` does not re-run effects under Testing Library.
+
+### Coverage
+
+Measured with `pnpm test:coverage`, not gated in CI. It must not fall below this floor; update the table when it rises.
+
+| Statements         | Branches           | Functions         | Lines              |
+| ------------------ | ------------------ | ----------------- | ------------------ |
+| 55.99% (2387/4263) | 48.63% (1019/2095) | 48.87% (521/1066) | 57.38% (2183/3804) |
+
+A drop is fine only when the code shrank under the same tests: record the before/after counts in the commit. Don't invent a target.
 
 ## Commits
 
