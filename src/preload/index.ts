@@ -28,7 +28,7 @@ export type {
   VaultVersion
 } from '@shared/types'
 
-import type { DownloadProgress, NotvexAPI, Platform, UpdateInfo } from '@shared/types'
+import type { DownloadProgress, NotvexAPI, Platform, UpdateError, UpdateInfo } from '@shared/types'
 
 // ─── Implementation ────────────────────────────────────────────────────────────
 
@@ -177,8 +177,8 @@ const api: NotvexAPI = {
         ipcRenderer.off('updater:update-downloaded', listener)
       }
     },
-    onError: (callback: (error: { message: string }) => void) => {
-      const listener = (_e: unknown, data: { message: string }): void => callback(data)
+    onError: (callback: (error: UpdateError) => void) => {
+      const listener = (_e: unknown, data: UpdateError): void => callback(data)
       ipcRenderer.on('updater:error', listener)
       return (): void => {
         ipcRenderer.off('updater:error', listener)
