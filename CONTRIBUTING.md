@@ -29,12 +29,12 @@ Prerequisites and install steps are in the README's [Development](./README.md#de
 ## Checks
 
 ```bash
-pnpm check:task
+pnpm check
 ```
 
-It runs typecheck, lint, format, the IPC boundary check, commit messages and the tests. CI runs the same checks on every pull request.
+It runs typecheck, lint, format, the IPC boundary check and the tests. CI runs the same checks on every pull request. Commit messages are not part of it: they are checked on each commit and on the pull request. Coverage is not part of it because CI does not gate on it; run `pnpm test:coverage` to compare against the floor in [Tests](#tests).
 
-`check:task` takes about 3 minutes, most of it typecheck (three `tsc` runs without incremental builds). While you work, `pnpm check:fast` or `pnpm lint` and `pnpm depcruise` are enough.
+`check` takes about 3 minutes, most of it typecheck (three `tsc` runs without incremental builds). While you work, `pnpm check:fast` or `pnpm lint` and `pnpm depcruise` are enough.
 
 `pnpm test:vault` and `pnpm test:main` derive keys with Argon2id and use a lot of memory. On a machine with little RAM, run the other areas (`pnpm test:renderer`, `pnpm test:db`, …) while you work.
 

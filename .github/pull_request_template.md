@@ -13,7 +13,7 @@ Prevent screen capture first, or they come out black on Windows and macOS.
 -->
 
 - [ ] Tests: <!-- new or changed test files and what each one covers -->
-- [ ] `pnpm check:task` passes <!-- or the parts you ran; test:vault and test:main need a lot of memory -->
+- [ ] `pnpm check` passes <!-- or the parts you ran; test:vault and test:main need a lot of memory -->
 - [ ] Manual: <!-- what you tried in `pnpm dev` or a packaged build, on which OS, and the steps a reviewer can follow to try it -->
 
 ## Notes
