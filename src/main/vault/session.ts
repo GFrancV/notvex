@@ -31,7 +31,14 @@ export function sessionState(): Session['kind'] {
   return session.kind
 }
 
-// The start transitions return the refusal the handler answers with, or null once started.
+/**
+ * Starts an unlock if nothing else is in progress.
+ *
+ * @returns null once started, or the refusal the handler answers with.
+ * @example
+ * const refused = startUnlock()
+ * if (refused) return fail(refused) // 'Unlock already in progress'
+ */
 export function startUnlock(): string | null {
   switch (session.kind) {
     case 'idle':
@@ -44,6 +51,7 @@ export function startUnlock(): string | null {
   }
 }
 
+// Same contract as startUnlock(), for a create.
 export function startCreate(): string | null {
   switch (session.kind) {
     case 'idle':
@@ -56,9 +64,13 @@ export function startCreate(): string | null {
   }
 }
 
-// What an unlock that opened the vault does with it. Read while still unlocking: the session only
-// ends (endUnlock) after the handler has acted on it, so a retry can't start mid-close.
-// senderLive: the window that asked is still the one the user sees.
+/**
+ * What an unlock that opened the vault does with it. Read before endUnlock() (see unlockVault()).
+ *
+ * @param senderLive the window that asked is still the one the user sees.
+ * @returns 'show' to answer with the vault; 'relock' to close it unseen, since nobody is left to
+ * show it to; 'lock' to close it because a hard lock arrived meanwhile.
+ */
 export function unlockOutcome(senderLive: boolean): 'show' | 'relock' | 'lock' {
   if (session.kind !== 'unlocking') return 'show'
   if (!senderLive || session.orphaned) return 'relock'
@@ -70,8 +82,7 @@ export function createOutcome(): 'show' | 'lock' {
   return session.kind === 'creating' && session.lockPending ? 'lock' : 'show'
 }
 
-// Called from the handler's finally, after it acted on the outcome. A gate is always settled by
-// then: the unlock awaited it.
+// A gate is always settled by then: the unlock awaited it.
 export function endUnlock(): void {
   if (session.kind === 'unlocking') session = { kind: 'idle' }
 }
@@ -137,8 +148,43 @@ export function cancelGate(sender: WebContents): void {
 }
 
 // For a requester that can never answer: its window closed or its renderer was replaced.
+// Resolving, not just dropping the gate, lets the parked unlock unwind through its own cleanup
+// instead of hanging.
 export function cancelPendingConfirmations(): void {
   settleGate({ confirmed: false, createBackup: false })
+}
+
+// ─── Marks of the open vault ─────────────────────────────────────────────────
+// What the soft locks (inactivity, minimize) wait for.
+
+// A new recovery key may still be on screen. Memory only and dropped on any close: the prefs flag
+// is what warns the next unlock, this one must never keep a later session from locking.
+let keyOnScreen = false
+
+// A lock started mid-rotation queues behind the rekey and closes right after the new key is
+// issued, before the renderer can show it, so the soft locks wait for the rotation too.
+let rotationsRunning = 0
+
+export function isRecoveryConfirmPending(): boolean {
+  return keyOnScreen || rotationsRunning > 0
+}
+
+export function markKeyOnScreen(): void {
+  keyOnScreen = true
+}
+
+// On confirmation, and after a close resolves (see closeVaultDrained()).
+export function clearKeyOnScreen(): void {
+  keyOnScreen = false
+}
+
+export async function withRotation<T>(rotate: () => Promise<T>): Promise<T> {
+  rotationsRunning += 1
+  try {
+    return await rotate()
+  } finally {
+    rotationsRunning -= 1
+  }
 }
 
 // createVault() only reports the vault open once it returns, so until then a reload would find it

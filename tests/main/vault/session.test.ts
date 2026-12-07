@@ -167,3 +167,38 @@ describe('gates', () => {
     expect(() => s.cancelPendingConfirmations()).not.toThrow()
   })
 })
+
+describe('open vault marks', () => {
+  it('soft locks wait while a new recovery key is on screen, until it is confirmed or the vault closes', () => {
+    expect(s.isRecoveryConfirmPending()).toBe(false)
+    s.markKeyOnScreen()
+    expect(s.isRecoveryConfirmPending()).toBe(true)
+
+    s.clearKeyOnScreen()
+    expect(s.isRecoveryConfirmPending()).toBe(false)
+  })
+
+  it('soft locks wait while any rotation runs, including one that fails', async () => {
+    let finishFirst!: () => void
+    const first = s.withRotation(() => new Promise<void>((resolve) => (finishFirst = resolve)))
+    const second = s.withRotation(() => Promise.reject(new Error('wrong password')))
+    await expect(second).rejects.toThrow('wrong password')
+    expect(s.isRecoveryConfirmPending()).toBe(true)
+
+    finishFirst()
+    await first
+    expect(s.isRecoveryConfirmPending()).toBe(false)
+  })
+
+  it('a close drops the key on screen but not a rotation still running', async () => {
+    let finish!: () => void
+    const rotation = s.withRotation(() => new Promise<void>((resolve) => (finish = resolve)))
+    s.markKeyOnScreen()
+    s.clearKeyOnScreen()
+    expect(s.isRecoveryConfirmPending()).toBe(true)
+
+    finish()
+    await rotation
+    expect(s.isRecoveryConfirmPending()).toBe(false)
+  })
+})

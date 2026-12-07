@@ -69,39 +69,33 @@ import {
 import {
   cancelGate,
   cancelPendingConfirmations,
+  clearKeyOnScreen,
   confirmGate,
   createOutcome,
   endCreate,
   endUnlock,
   holdHardLock,
+  isRecoveryConfirmPending,
+  markKeyOnScreen,
   reloadRefusal,
   startCreate,
   startUnlock,
   unlockOutcome,
-  waitForGate
+  waitForGate,
+  withRotation
 } from './vault/session'
 
-export { cancelPendingConfirmations, markRendererReplaced } from './vault/session'
-
-// Set while a new recovery key may still be on screen, so the soft locks (inactivity, minimize)
-// wait for the user to confirm it. Memory only and dropped on any close: the prefs flag is what
-// warns the next unlock, this one must never keep a later session from locking.
-let recoveryConfirmPending = false
-
-// A lock started mid-rotation queues behind the rekey and closes right after the new key is
-// issued, before the renderer can show it, so the soft locks wait for the rotation too.
-let rotationsRunning = 0
-
-// What the soft locks wait for: a new key on screen, or a rotation about to issue one.
-export function isRecoveryConfirmPending(): boolean {
-  return recoveryConfirmPending || rotationsRunning > 0
-}
+export {
+  cancelPendingConfirmations,
+  isRecoveryConfirmPending,
+  markRendererReplaced
+} from './vault/session'
 
 // Called by every handler that hands out a new recovery key, before it returns. The old key is
 // already invalid, so a failed prefs write must not keep the new one from reaching the user: the
 // next unlock just won't warn if it is lost.
 function markIssuedRecoveryKey(vaultPath: string): void {
-  recoveryConfirmPending = true
+  markKeyOnScreen()
   try {
     markRecoveryUnconfirmed(vaultPath)
   } catch (e) {
@@ -155,7 +149,7 @@ export async function closeVaultDrained(
   } finally {
     // After the close, not before: closeVault() queues behind any running rekey, whose handler
     // marks its new key before the vault actually closes.
-    recoveryConfirmPending = false
+    clearKeyOnScreen()
     await clearClipboardIfOurs('lock')
   }
 }
@@ -229,7 +223,7 @@ export async function lockVaultAndNotify(win: BrowserWindow | null): Promise<voi
 // clipboard clear every lock does happens here.
 async function notifyIfRotationLocked(): Promise<void> {
   if (isVaultOpen()) return
-  recoveryConfirmPending = false
+  clearKeyOnScreen()
   await clearClipboardIfOurs('lock')
   recycleRenderer(liveWin(), null)
 }
@@ -412,8 +406,6 @@ type OpenEngine = (
   onSchemaMigrationNeeded: SchemaMigrationGate
 ) => Promise<OpenedVersion>
 
-// The one unlock flow behind vault:open (password) and vault:open-with-recovery (phrase); open
-// is the only step that differs.
 async function unlockVault(
   channel: string,
   sender: WebContents,
@@ -641,20 +633,19 @@ export function registerIpcHandlers(
   handle(
     'vault:change-password',
     async (_e, currentPassword: string, newPassword: string, keyFileContents?: Uint8Array) => {
-      try {
-        rotationsRunning += 1
-        requireVault()
-        touchActivity()
-        const kfContents = keyFileContents ? readKeyFileContents(keyFileContents) : undefined
-        const result = await changePassword(currentPassword, newPassword, kfContents)
-        markIssuedRecoveryKey(getVaultPath()!)
-        return ok(result)
-      } catch (e) {
-        await notifyIfRotationLocked()
-        return fail(e)
-      } finally {
-        rotationsRunning -= 1
-      }
+      return withRotation(async () => {
+        try {
+          requireVault()
+          touchActivity()
+          const kfContents = keyFileContents ? readKeyFileContents(keyFileContents) : undefined
+          const result = await changePassword(currentPassword, newPassword, kfContents)
+          markIssuedRecoveryKey(getVaultPath()!)
+          return ok(result)
+        } catch (e) {
+          await notifyIfRotationLocked()
+          return fail(e)
+        }
+      })
     }
   )
 
@@ -663,42 +654,40 @@ export function registerIpcHandlers(
   handle(
     'vault:regenerate-recovery-key',
     async (_e, password: string, keyFileContents?: Uint8Array) => {
+      return withRotation(async () => {
+        try {
+          requireVault()
+          touchActivity()
+          const kfContents = keyFileContents ? readKeyFileContents(keyFileContents) : undefined
+          const result = await changePassword(password, password, kfContents)
+          markIssuedRecoveryKey(getVaultPath()!)
+          return ok(result)
+        } catch (e) {
+          await notifyIfRotationLocked()
+          return fail(e)
+        }
+      })
+    }
+  )
+
+  handle('vault:rotate-credentials', async (_e, newPassword: string) => {
+    return withRotation(async () => {
       try {
-        rotationsRunning += 1
         requireVault()
         touchActivity()
-        const kfContents = keyFileContents ? readKeyFileContents(keyFileContents) : undefined
-        const result = await changePassword(password, password, kfContents)
+        const result = await rotateVaultCredentials(newPassword)
         markIssuedRecoveryKey(getVaultPath()!)
         return ok(result)
       } catch (e) {
         await notifyIfRotationLocked()
         return fail(e)
-      } finally {
-        rotationsRunning -= 1
       }
-    }
-  )
-
-  handle('vault:rotate-credentials', async (_e, newPassword: string) => {
-    try {
-      rotationsRunning += 1
-      requireVault()
-      touchActivity()
-      const result = await rotateVaultCredentials(newPassword)
-      markIssuedRecoveryKey(getVaultPath()!)
-      return ok(result)
-    } catch (e) {
-      await notifyIfRotationLocked()
-      return fail(e)
-    } finally {
-      rotationsRunning -= 1
-    }
+    })
   })
 
   handle('vault:confirm-recovery-saved', () => {
     try {
-      recoveryConfirmPending = false
+      clearKeyOnScreen()
       // Reading and confirming the key was activity: the auto-lock restarts from here.
       touchActivity()
       const vaultPath = getVaultPath()
@@ -772,21 +761,20 @@ export function registerIpcHandlers(
       if (!isKdfLevelId(kdfLevelId)) {
         return fail(new Error("Couldn't change the level: unknown key derivation level"))
       }
-      try {
-        rotationsRunning += 1
-        requireVault()
-        touchActivity()
-        const kfContents = keyFileContents ? readKeyFileContents(keyFileContents) : undefined
-        const result = await changePassword(password, password, kfContents, kdfLevelId)
-        markIssuedRecoveryKey(getVaultPath()!)
-        return ok(result)
-      } catch (e) {
-        await notifyIfRotationLocked()
-        const reason = e instanceof Error ? e.message : String(e)
-        return fail(new Error(`Couldn't change the level: ${reason}`))
-      } finally {
-        rotationsRunning -= 1
-      }
+      return withRotation(async () => {
+        try {
+          requireVault()
+          touchActivity()
+          const kfContents = keyFileContents ? readKeyFileContents(keyFileContents) : undefined
+          const result = await changePassword(password, password, kfContents, kdfLevelId)
+          markIssuedRecoveryKey(getVaultPath()!)
+          return ok(result)
+        } catch (e) {
+          await notifyIfRotationLocked()
+          const reason = e instanceof Error ? e.message : String(e)
+          return fail(new Error(`Couldn't change the level: ${reason}`))
+        }
+      })
     }
   )
 
@@ -899,39 +887,37 @@ export function registerIpcHandlers(
   })
 
   handle('vault:configure-key-file', async (_e, password: string, keyFileContents: Uint8Array) => {
-    try {
-      rotationsRunning += 1
-      requireVault()
-      touchActivity()
-      const kfContents = readKeyFileContents(keyFileContents)
-      const result = await configureKeyFile(password, kfContents)
-      markIssuedRecoveryKey(getVaultPath()!)
-      recordVaultUsedNonFatal('vault:configure-key-file', getVaultPath()!)
-      return ok(result)
-    } catch (e) {
-      await notifyIfRotationLocked()
-      return fail(e)
-    } finally {
-      rotationsRunning -= 1
-    }
+    return withRotation(async () => {
+      try {
+        requireVault()
+        touchActivity()
+        const kfContents = readKeyFileContents(keyFileContents)
+        const result = await configureKeyFile(password, kfContents)
+        markIssuedRecoveryKey(getVaultPath()!)
+        recordVaultUsedNonFatal('vault:configure-key-file', getVaultPath()!)
+        return ok(result)
+      } catch (e) {
+        await notifyIfRotationLocked()
+        return fail(e)
+      }
+    })
   })
 
   handle('vault:remove-key-file', async (_e, password: string, keyFileContents: Uint8Array) => {
-    try {
-      rotationsRunning += 1
-      requireVault()
-      touchActivity()
-      const kfContents = readKeyFileContents(keyFileContents)
-      const result = await removeKeyFile(password, kfContents)
-      markIssuedRecoveryKey(getVaultPath()!)
-      recordVaultUsedNonFatal('vault:remove-key-file', getVaultPath()!)
-      return ok(result)
-    } catch (e) {
-      await notifyIfRotationLocked()
-      return fail(e)
-    } finally {
-      rotationsRunning -= 1
-    }
+    return withRotation(async () => {
+      try {
+        requireVault()
+        touchActivity()
+        const kfContents = readKeyFileContents(keyFileContents)
+        const result = await removeKeyFile(password, kfContents)
+        markIssuedRecoveryKey(getVaultPath()!)
+        recordVaultUsedNonFatal('vault:remove-key-file', getVaultPath()!)
+        return ok(result)
+      } catch (e) {
+        await notifyIfRotationLocked()
+        return fail(e)
+      }
+    })
   })
 
   handle('vault:status', async () => {
