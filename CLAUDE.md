@@ -41,11 +41,10 @@ The project uses electron-vite with three separate build targets. Directories ar
 **`src/main/`** — Electron main process (Node.js backend)
 - `index.ts` — Entry point: app lifecycle (single-instance lock, `.nvx` file association), delegates window creation to `window.ts`
 - `window.ts` — Creates the `BrowserWindow` (`contextIsolation`/`nodeIntegration` config lives here), applies `setContentProtection`, triggers vault lock on suspend/lock-screen/blur/minimize
-- `ipc-handlers.ts` — Vault IPC handlers and the vault session state (unlock/create flags, renderer generation, confirmation gates, timers); `registerIpcHandlers` is the single entry point and also registers every feature's handlers
+- `ipc-handlers.ts` — `registerIpcHandlers`, the single entry point: registers the vault's and every feature's handlers once, and hands each new window to the vault
 - `ipc/core.ts` — What every handler module shares: `handle()` (refuses calls from any frame but the app's own page), the `ok`/`fail` envelope, `requireVault` and `readFully`
-- `<feature>/ipc.ts` — That feature's IPC handlers (`notes/`, `tags/`, `prefs/`, `updater/`, `log/`, `clipboard/`, `security/`). They never import `ipc-handlers.ts` (`features-no-vault-session` in `pnpm depcruise`); what they need from the vault session comes in as parameters
-- `vault/` — All cryptographic operations and vault orchestration (KDF, memory locking, BIP39 recovery, key container, backups)
-- `db/` — SQLite/SQLCipher queries and schema migrations
+- `<feature>/ipc.ts` — That feature's IPC handlers (`vault/`, `notes/`, `tags/`, `prefs/`, `updater/`, `log/`, `clipboard/`, `security/`). Features never import `vault/session.ts`, `vault/lock.ts` or `vault/ipc.ts` (`features-no-vault-session` in `pnpm depcruise`), and no `src/main` folder imports `ipc-handlers.ts` (`no-folder-imports-ipc-loader`); what they need from the vault session comes in as parameters
+- `vault/` — The vault: `engine.ts` (open/close, the database and the master key; no Electron), `session.ts` (the unlock or create in progress and its confirmation gates), `lock.ts` (closing on lock: renderer drain and recycle, auto-lock, the current window), `ipc.ts` (the `vault:*` handlers), `db/` (SQLite/SQLCipher queries and schema migrations), and the crypto helpers (KDF, memory locking, BIP39 recovery, key container, backups)
 - `log/` — Redacted console logging, the allowlist-only error log file, and crash handlers
 - `security/` — Process hardening and the navigation, permission and URL guards
 - `prefs/`, `updater/`, `clipboard/`, `notes/`, `tags/` — One folder per main-process service: preferences, auto-update and release notes, clipboard writes with auto-clear, Markdown import/export, tag and note-tag IPC
@@ -63,12 +62,12 @@ The project uses electron-vite with three separate build targets. Directories ar
 
 **`src/shared/types.ts`** — TypeScript types shared across all three processes.
 
-**`tests/`** — Vitest tests, one folder per area mirroring `src/`: `tests/main/{vault,db,ipc,app}/`, `tests/preload/` and `tests/eslint-rules/` run in node, `tests/renderer/` in jsdom. One file per topic, not per module. Never colocate tests in `src/`. Placement and typecheck rules: [`CONTRIBUTING.md` § Tests](./CONTRIBUTING.md#tests).
+**`tests/`** — Vitest tests, one folder per area mirroring `src/`: `tests/main/{vault,ipc,app}/` (`tests/main/vault/db/` for the database), `tests/preload/` and `tests/eslint-rules/` run in node, `tests/renderer/` in jsdom. One file per topic, not per module. Never colocate tests in `src/`. Placement and typecheck rules: [`CONTRIBUTING.md` § Tests](./CONTRIBUTING.md#tests).
 
 ### IPC Pattern
 
 All renderer↔main communication goes through IPC:
-1. Define the handler in its feature folder's `ipc.ts` through `handle()` from `src/main/ipc/core.ts`; vault handlers go in `src/main/ipc-handlers.ts`
+1. Define the handler in its feature folder's `ipc.ts` through `handle()` from `src/main/ipc/core.ts`, and register it from `src/main/ipc-handlers.ts` if the feature is new
 2. Expose channel in `src/preload/index.ts` via `contextBridge`
 3. Call from renderer via `src/renderer/src/lib/ipc.ts`
 
@@ -214,7 +213,7 @@ through Tailwind classes using the tokens above.
 ### Crypto and vault
 - The renderer **never** imports or calls crypto functions directly
 - The renderer **never** imports `@journeyapps/sqlcipher`, `libsodium-wrappers-sumo`, or any vault module
-- All crypto and DB operations go through IPC → the main-process handlers (`ipc-handlers.ts`, `<feature>/ipc.ts`) → vault/db modules
+- All crypto and DB operations go through IPC → the main-process handlers (`<feature>/ipc.ts`, including `vault/ipc.ts`) → the vault modules
 - The master key lives only in the main process memory (`sodium.malloc`), never in the renderer
 
 ### Memory
@@ -236,7 +235,7 @@ through Tailwind classes using the tokens above.
 
 ## Adding New Features — checklist
 
-1. **IPC first:** define the handler in its feature's `ipc.ts` (vault: `ipc-handlers.ts`) and expose it in `preload/index.ts` before touching the renderer
+1. **IPC first:** define the handler in its feature's `ipc.ts` and expose it in `preload/index.ts` before touching the renderer
 2. **Types in `shared/types.ts`:** any type used across processes goes there
 3. **Check `components/ui/`** before building any UI element (see UI Rules above)
 4. **Use semantic color tokens** — no hardcoded colors (see UI Rules above)
