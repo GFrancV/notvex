@@ -66,26 +66,36 @@ import {
   syncContainer,
   withVaultLock
 } from './vault/vault'
+import {
+  cancelGate,
+  cancelPendingConfirmations,
+  clearKeyOnScreen,
+  confirmGate,
+  createOutcome,
+  endCreate,
+  endUnlock,
+  holdHardLock,
+  isRecoveryConfirmPending,
+  markKeyOnScreen,
+  reloadRefusal,
+  startCreate,
+  startUnlock,
+  unlockOutcome,
+  waitForGate,
+  withRotation
+} from './vault/session'
 
-// Set while a new recovery key may still be on screen, so the soft locks (inactivity, minimize)
-// wait for the user to confirm it. Memory only and dropped on any close: the prefs flag is what
-// warns the next unlock, this one must never keep a later session from locking.
-let recoveryConfirmPending = false
-
-// A lock started mid-rotation queues behind the rekey and closes right after the new key is
-// issued, before the renderer can show it, so the soft locks wait for the rotation too.
-let rotationsRunning = 0
-
-// What the soft locks wait for: a new key on screen, or a rotation about to issue one.
-export function isRecoveryConfirmPending(): boolean {
-  return recoveryConfirmPending || rotationsRunning > 0
-}
+export {
+  cancelPendingConfirmations,
+  isRecoveryConfirmPending,
+  markRendererReplaced
+} from './vault/session'
 
 // Called by every handler that hands out a new recovery key, before it returns. The old key is
 // already invalid, so a failed prefs write must not keep the new one from reaching the user: the
 // next unlock just won't warn if it is lost.
 function markIssuedRecoveryKey(vaultPath: string): void {
-  recoveryConfirmPending = true
+  markKeyOnScreen()
   try {
     markRecoveryUnconfirmed(vaultPath)
   } catch (e) {
@@ -139,7 +149,7 @@ export async function closeVaultDrained(
   } finally {
     // After the close, not before: closeVault() queues behind any running rekey, whose handler
     // marks its new key before the vault actually closes.
-    recoveryConfirmPending = false
+    clearKeyOnScreen()
     await clearClipboardIfOurs('lock')
   }
 }
@@ -202,8 +212,7 @@ export async function lockAndRecycle(
 export async function lockVaultAndNotify(win: BrowserWindow | null): Promise<void> {
   if (!isVaultOpen()) {
     // Nothing to close yet, but vault:create applies this lock once the vault exists
-    if (isCreating) lockPendingDuringCreate = true
-    if (isUnlocking) lockPendingDuringUnlock = true
+    holdHardLock()
     return
   }
   const { recycled } = await lockAndRecycle(win)
@@ -214,7 +223,7 @@ export async function lockVaultAndNotify(win: BrowserWindow | null): Promise<voi
 // clipboard clear every lock does happens here.
 async function notifyIfRotationLocked(): Promise<void> {
   if (isVaultOpen()) return
-  recoveryConfirmPending = false
+  clearKeyOnScreen()
   await clearClipboardIfOurs('lock')
   recycleRenderer(liveWin(), null)
 }
@@ -285,25 +294,8 @@ interface ThrottleState {
 }
 
 const unlockThrottle: ThrottleState = { failedAttempts: 0, lockedUntil: 0 }
-let isUnlocking = false
-// createVault() only reports the vault open once it returns, so until then a reload would find it
-// closed, skip the confirmation and drop the recovery phrase the page is about to show.
-let isCreating = false
-// A hard lock that arrived while isCreating was set.
-let lockPendingDuringCreate = false
-// A hard lock that arrived while isUnlocking was set.
-let lockPendingDuringUnlock = false
 const LOCKED_DURING_UNLOCK =
   "Couldn't unlock the vault: it was locked while it opened. Unlock it again"
-
-// Bumped when the renderer is replaced while its window stays alive (reload,
-// crash). An unlock started under an older renderer has nobody left to show
-// the vault to, and isLiveSender() can't tell: the webContents is the same.
-let rendererGeneration = 0
-
-export function markRendererReplaced(): void {
-  rendererGeneration++
-}
 
 function throttleDelaySeconds(attempts: number): number {
   if (attempts <= 3) return 0
@@ -313,9 +305,11 @@ function throttleDelaySeconds(attempts: number): number {
   return 60 * (attempts - 6)
 }
 
-function checkAndSetThrottle(): IpcResult<never> | null {
-  if (isUnlocking) return fail('Unlock already in progress')
+function startThrottledUnlock(): IpcResult<never> | null {
+  const refused = startUnlock()
+  if (refused) return fail(refused)
   if (Date.now() < unlockThrottle.lockedUntil) {
+    endUnlock()
     const waitSecs = Math.ceil((unlockThrottle.lockedUntil - Date.now()) / 1000)
     return fail(`Too many failed attempts. Try again in ${waitSecs}s`)
   }
@@ -323,14 +317,6 @@ function checkAndSetThrottle(): IpcResult<never> | null {
 }
 
 // ─── Migration coordinator ────────────────────────────────────────────────────
-
-let migrationResolver: ((result: { confirmed: boolean; createBackup: boolean }) => void) | null =
-  null
-let migrationBackupTimestamp: number | null = null
-
-// The renderer the pending gate was sent to; only its answer counts. Never reset: every gate
-// assigns it before parking, and it's only read while one is pending.
-let gateRequester: WebContents | null = null
 
 type MigrationPayload =
   | { reason: 'header'; fromVersion: number; toVersion: number }
@@ -343,61 +329,33 @@ async function confirmMigrationAndBackup(
   filePath: string,
   payload: MigrationPayload
 ): Promise<boolean> {
-  if (migrationResolver !== null) {
-    throw new Error('A migration dialog is already open. Complete or cancel it first.')
-  }
   if (!isLiveSender(sender)) return false
-  gateRequester = sender
+  const answer = waitForGate('migration', sender)
   const backupTimestamp = Date.now()
-  migrationBackupTimestamp = backupTimestamp
   sender.send('vault:migration-required', {
     vaultPath: filePath,
     backupTimestamp,
     ...payload
   })
-  const migResult = await new Promise<{ confirmed: boolean; createBackup: boolean }>((resolve) => {
-    migrationResolver = resolve
-  })
-  if (migResult.confirmed && migResult.createBackup && migrationBackupTimestamp !== null) {
+  const { confirmed, createBackup } = await answer
+  if (confirmed && createBackup) {
     createVaultBackup(filePath, payload.reason, payload.fromVersion, payload.toVersion)
   }
-  migrationBackupTimestamp = null
-  return migResult.confirmed
+  return confirmed
 }
 
 // ─── Dev-build vault warning ──────────────────────────────────────────────────
 
-let devBuildWarningResolver: ((confirmed: boolean) => void) | null = null
-
 // Same contract as confirmMigrationAndBackup(), for the dev-build warning.
 async function confirmDevBuildWarning(sender: WebContents, filePath: string): Promise<boolean> {
-  if (devBuildWarningResolver !== null) {
-    throw new Error('A dev-build warning dialog is already open. Complete or cancel it first.')
-  }
   if (!isLiveSender(sender)) return false
-  gateRequester = sender
+  const answer = waitForGate('dev-build', sender)
   sender.send('vault:dev-build-warning-required', { vaultPath: filePath })
-  return new Promise<boolean>((resolve) => {
-    devBuildWarningResolver = resolve
-  })
-}
-
-// Settles whichever gate is pending as cancelled (they run in sequence: at most one). Resolving,
-// not just nulling, lets the parked open unwind through its own cleanup instead of hanging.
-// Called by the -cancelled handlers and when the window closes or its renderer is replaced.
-export function cancelPendingConfirmations(): void {
-  migrationResolver?.({ confirmed: false, createBackup: false })
-  migrationResolver = null
-  devBuildWarningResolver?.(false)
-  devBuildWarningResolver = null
+  return (await answer).confirmed
 }
 
 // The unlock's renderer is gone: its window closed mid-KDF (macOS), another window replaced
 // it, or it reloaded/crashed. An open vault would boot the next page straight into the notes.
-function isUnlockOrphaned(sender: WebContents, generation: number): boolean {
-  return !isLiveSender(sender) || generation !== rendererGeneration
-}
-
 async function relockOrphanedVault(): Promise<IpcResult<never>> {
   await closeVault()
   return fail('No window is open')
@@ -436,6 +394,102 @@ function mapOpenVaultError(e: unknown): IpcResult<never> {
     }
   }
   return fail(e)
+}
+
+type OpenedVersion = Awaited<ReturnType<typeof openVault>>
+
+// fileBytes: the pre-read file, so the engine skips a second read; undefined once a header
+// migration rewrote it, so the engine reads it again.
+type OpenEngine = (
+  kfContents: Uint8Array | undefined,
+  fileBytes: Buffer | undefined,
+  onSchemaMigrationNeeded: SchemaMigrationGate
+) => Promise<OpenedVersion>
+
+async function unlockVault(
+  channel: string,
+  sender: WebContents,
+  filePath: string,
+  keyFileContents: Uint8Array | undefined,
+  open: OpenEngine
+): Promise<IpcResult<OpenedVersion>> {
+  const throttleErr = startThrottledUnlock()
+  if (throttleErr) return throttleErr
+  try {
+    // Pre-check container header before authenticating to surface format errors early
+    let fileBytes: Buffer
+    try {
+      fileBytes = readFileSync(filePath)
+    } catch {
+      return fail("Vault file not found or couldn't be read.")
+    }
+
+    let migrationOccurred = false
+    try {
+      const header = readContainer(fileBytes)
+      // Checked before any migration runs: a migration is part of what it guards against.
+      if (shouldWarnOpeningInDevBuild(app.isPackaged, header)) {
+        const confirmed = await confirmDevBuildWarning(sender, filePath)
+        if (!confirmed) return fail('DEV_BUILD_WARNING_CANCELLED')
+      }
+      // Minor version: show migration dialog if needed (no-op for v1.0)
+      if (header.versionMin < CURRENT_VERSION_MIN) {
+        const confirmed = await confirmMigrationAndBackup(sender, filePath, {
+          reason: 'header',
+          fromVersion: header.versionMin,
+          toVersion: CURRENT_VERSION_MIN
+        })
+        if (!confirmed) return fail('MIGRATION_CANCELLED')
+        await migrateHeaderIfNeeded(filePath, header.versionMin)
+        migrationOccurred = true
+      }
+    } catch (e) {
+      return mapOpenVaultError(e)
+    }
+
+    ensureVaultBackupDir(filePath)
+
+    const kfContents = keyFileContents ? readKeyFileContents(keyFileContents) : undefined
+    const onSchemaMigrationNeeded: SchemaMigrationGate = ({ fromVersion, toVersion }) =>
+      confirmMigrationAndBackup(sender, filePath, { reason: 'schema', fromVersion, toVersion })
+
+    let vaultVersion: OpenedVersion
+    try {
+      vaultVersion = await open(
+        kfContents,
+        migrationOccurred ? undefined : fileBytes,
+        onSchemaMigrationNeeded
+      )
+    } catch (e) {
+      return mapOpenVaultError(e)
+    }
+
+    if (vaultVersion === null) {
+      unlockThrottle.failedAttempts += 1
+      const delaySecs = throttleDelaySeconds(unlockThrottle.failedAttempts)
+      if (delaySecs > 0) unlockThrottle.lockedUntil = Date.now() + delaySecs * 1000
+      return ok(vaultVersion)
+    }
+
+    // await, not return: the finally that ends the unlock must wait for
+    // the close, or a retry from the reloaded page races it.
+    const outcome = unlockOutcome(isLiveSender(sender))
+    if (outcome === 'relock') return await relockOrphanedVault()
+
+    unlockThrottle.failedAttempts = 0
+    unlockThrottle.lockedUntil = 0
+    recordVaultUsedNonFatal(channel, filePath)
+    touchActivity()
+    if (outcome === 'lock') {
+      await lockAndRecycle(liveWin(), { noEdits: true })
+      return fail(LOCKED_DURING_UNLOCK)
+    }
+    return ok(vaultVersion)
+  } catch (e) {
+    return fail(e)
+  } finally {
+    endUnlock()
+  }
 }
 
 // ─── Register all handlers ────────────────────────────────────────────────────
@@ -485,12 +539,13 @@ export function registerIpcHandlers(
     if (!isKdfLevelId(kdfLevelId)) {
       return fail(new Error("Couldn't create the vault: unknown key derivation level"))
     }
-    isCreating = true
+    const refused = startCreate()
+    if (refused) return fail(refused)
     try {
       const result = await createVault(filePath, password, !app.isPackaged, kdfLevelId)
       markIssuedRecoveryKey(filePath)
       recordVaultUsedNonFatal('vault:create', filePath)
-      if (lockPendingDuringCreate) {
+      if (createOutcome() === 'lock') {
         await lockAndRecycle(liveWin())
         return fail(
           "Couldn't show the recovery key: the vault was locked while it was created. Unlock it to get a new one"
@@ -501,114 +556,20 @@ export function registerIpcHandlers(
     } catch (e) {
       return fail(e)
     } finally {
-      isCreating = false
-      lockPendingDuringCreate = false
+      endCreate()
     }
   })
 
-  handle(
-    'vault:open',
-    async (event, filePath: string, password: string, keyFileContents?: Uint8Array) => {
-      const throttleErr = checkAndSetThrottle()
-      if (throttleErr) return throttleErr
-      isUnlocking = true
-      const generation = rendererGeneration
-      try {
-        // Pre-check container header before authenticating to surface format errors early
-        let fileBytes: Buffer
-        try {
-          fileBytes = readFileSync(filePath)
-        } catch {
-          return fail("Vault file not found or couldn't be read.")
-        }
-
-        let migrationOccurred = false
-        try {
-          const header = readContainer(fileBytes)
-          // Checked before any migration runs: a migration is part of what it guards against.
-          if (shouldWarnOpeningInDevBuild(app.isPackaged, header)) {
-            const confirmed = await confirmDevBuildWarning(event.sender, filePath)
-            if (!confirmed) return fail('DEV_BUILD_WARNING_CANCELLED')
-          }
-          // Minor version: show migration dialog if needed (no-op for v1.0)
-          if (header.versionMin < CURRENT_VERSION_MIN) {
-            const confirmed = await confirmMigrationAndBackup(event.sender, filePath, {
-              reason: 'header',
-              fromVersion: header.versionMin,
-              toVersion: CURRENT_VERSION_MIN
-            })
-            if (!confirmed) return fail('MIGRATION_CANCELLED')
-            await migrateHeaderIfNeeded(filePath, header.versionMin)
-            migrationOccurred = true
-          }
-        } catch (e) {
-          migrationBackupTimestamp = null
-          return mapOpenVaultError(e)
-        }
-
-        ensureVaultBackupDir(filePath)
-
-        const kfContents = keyFileContents ? readKeyFileContents(keyFileContents) : undefined
-        const onSchemaMigrationNeeded: SchemaMigrationGate = ({ fromVersion, toVersion }) =>
-          confirmMigrationAndBackup(event.sender, filePath, {
-            reason: 'schema',
-            fromVersion,
-            toVersion
-          })
-
-        // Pass pre-read bytes to avoid a second readFileSync; after migration the file was
-        // rewritten so openVault must re-read it (pass undefined to trigger the internal read).
-        let vaultVersion: Awaited<ReturnType<typeof openVault>>
-        try {
-          vaultVersion = await openVault(
-            filePath,
-            password,
-            kfContents,
-            migrationOccurred ? undefined : fileBytes,
-            onSchemaMigrationNeeded
-          )
-        } catch (e) {
-          return mapOpenVaultError(e)
-        }
-
-        // await, not return: the finally that clears isUnlocking must wait for
-        // the close, or a retry from the reloaded page races it.
-        if (vaultVersion !== null && isUnlockOrphaned(event.sender, generation)) {
-          return await relockOrphanedVault()
-        }
-
-        if (vaultVersion !== null) {
-          unlockThrottle.failedAttempts = 0
-          unlockThrottle.lockedUntil = 0
-          recordVaultUsedNonFatal('vault:open', filePath)
-          touchActivity()
-        } else {
-          unlockThrottle.failedAttempts += 1
-          const delaySecs = throttleDelaySeconds(unlockThrottle.failedAttempts)
-          if (delaySecs > 0) unlockThrottle.lockedUntil = Date.now() + delaySecs * 1000
-        }
-        if (vaultVersion !== null && lockPendingDuringUnlock) {
-          await lockAndRecycle(liveWin(), { noEdits: true })
-          return fail(LOCKED_DURING_UNLOCK)
-        }
-        return ok(vaultVersion)
-      } catch (e) {
-        return fail(e)
-      } finally {
-        isUnlocking = false
-        lockPendingDuringUnlock = false
-      }
-    }
+  handle('vault:open', (event, filePath: string, password: string, keyFileContents?: Uint8Array) =>
+    unlockVault('vault:open', event.sender, filePath, keyFileContents, (kf, bytes, gate) =>
+      openVault(filePath, password, kf, bytes, gate)
+    )
   )
 
-  // The four gate answers below are no-ops unless they come from gateRequester.
+  // The four gate answers below are no-ops unless they come from the window the gate was sent to.
   handle('vault:migration-confirmed', (event, createBackup: boolean) => {
     try {
-      if (event.sender !== gateRequester) return ok(null)
-      // Don't clear migrationBackupTimestamp here: resolve() only queues the awaiting code, which
-      // still reads it.
-      migrationResolver?.({ confirmed: true, createBackup })
-      migrationResolver = null
+      confirmGate(event.sender, 'migration', createBackup)
       return ok(null)
     } catch (e) {
       return fail(e)
@@ -617,8 +578,7 @@ export function registerIpcHandlers(
 
   handle('vault:migration-cancelled', (event) => {
     try {
-      if (event.sender !== gateRequester) return ok(null)
-      cancelPendingConfirmations()
+      cancelGate(event.sender)
       return ok(null)
     } catch (e) {
       return fail(e)
@@ -627,9 +587,7 @@ export function registerIpcHandlers(
 
   handle('vault:dev-build-warning-confirmed', (event) => {
     try {
-      if (event.sender !== gateRequester) return ok(null)
-      devBuildWarningResolver?.(true)
-      devBuildWarningResolver = null
+      confirmGate(event.sender, 'dev-build', false)
       return ok(null)
     } catch (e) {
       return fail(e)
@@ -638,8 +596,7 @@ export function registerIpcHandlers(
 
   handle('vault:dev-build-warning-cancelled', (event) => {
     try {
-      if (event.sender !== gateRequester) return ok(null)
-      cancelPendingConfirmations()
+      cancelGate(event.sender)
       return ok(null)
     } catch (e) {
       return fail(e)
@@ -660,110 +617,35 @@ export function registerIpcHandlers(
     }
   })
 
+  // The phrase path reads the file itself, so the pre-read bytes are not passed on
   handle(
     'vault:open-with-recovery',
-    async (event, filePath: string, mnemonic: string, keyFileContents?: Uint8Array) => {
-      try {
-        const throttleErr = checkAndSetThrottle()
-        if (throttleErr) return throttleErr
-        isUnlocking = true
-        const generation = rendererGeneration
-        try {
-          let fileBytes: Buffer
-          try {
-            fileBytes = readFileSync(filePath)
-          } catch {
-            return fail("Vault file not found or couldn't be read.")
-          }
-
-          try {
-            const header = readContainer(fileBytes)
-            if (shouldWarnOpeningInDevBuild(app.isPackaged, header)) {
-              const confirmed = await confirmDevBuildWarning(event.sender, filePath)
-              if (!confirmed) return fail('DEV_BUILD_WARNING_CANCELLED')
-            }
-            if (header.versionMin < CURRENT_VERSION_MIN) {
-              const confirmed = await confirmMigrationAndBackup(event.sender, filePath, {
-                reason: 'header',
-                fromVersion: header.versionMin,
-                toVersion: CURRENT_VERSION_MIN
-              })
-              if (!confirmed) return fail('MIGRATION_CANCELLED')
-              await migrateHeaderIfNeeded(filePath, header.versionMin)
-            }
-          } catch (e) {
-            migrationBackupTimestamp = null
-            return mapOpenVaultError(e)
-          }
-
-          ensureVaultBackupDir(filePath)
-
-          const kfContents = keyFileContents ? readKeyFileContents(keyFileContents) : undefined
-          const onSchemaMigrationNeeded: SchemaMigrationGate = ({ fromVersion, toVersion }) =>
-            confirmMigrationAndBackup(event.sender, filePath, {
-              reason: 'schema',
-              fromVersion,
-              toVersion
-            })
-
-          let vaultVersion: Awaited<ReturnType<typeof openVaultWithRecovery>>
-          try {
-            vaultVersion = await openVaultWithRecovery(
-              filePath,
-              mnemonic,
-              kfContents,
-              onSchemaMigrationNeeded
-            )
-          } catch (e) {
-            return mapOpenVaultError(e)
-          }
-
-          if (vaultVersion !== null && isUnlockOrphaned(event.sender, generation)) {
-            return await relockOrphanedVault()
-          }
-
-          if (vaultVersion !== null) {
-            unlockThrottle.failedAttempts = 0
-            unlockThrottle.lockedUntil = 0
-            recordVaultUsedNonFatal('vault:open-with-recovery', filePath)
-            touchActivity()
-          } else {
-            unlockThrottle.failedAttempts += 1
-            const delaySecs = throttleDelaySeconds(unlockThrottle.failedAttempts)
-            if (delaySecs > 0) unlockThrottle.lockedUntil = Date.now() + delaySecs * 1000
-          }
-          if (vaultVersion !== null && lockPendingDuringUnlock) {
-            await lockAndRecycle(liveWin(), { noEdits: true })
-            return fail(LOCKED_DURING_UNLOCK)
-          }
-          return ok(vaultVersion)
-        } finally {
-          isUnlocking = false
-          lockPendingDuringUnlock = false
-        }
-      } catch (e) {
-        return fail(e)
-      }
-    }
+    (event, filePath: string, mnemonic: string, keyFileContents?: Uint8Array) =>
+      unlockVault(
+        'vault:open-with-recovery',
+        event.sender,
+        filePath,
+        keyFileContents,
+        (kf, _bytes, gate) => openVaultWithRecovery(filePath, mnemonic, kf, gate)
+      )
   )
 
   handle(
     'vault:change-password',
     async (_e, currentPassword: string, newPassword: string, keyFileContents?: Uint8Array) => {
-      try {
-        rotationsRunning += 1
-        requireVault()
-        touchActivity()
-        const kfContents = keyFileContents ? readKeyFileContents(keyFileContents) : undefined
-        const result = await changePassword(currentPassword, newPassword, kfContents)
-        markIssuedRecoveryKey(getVaultPath()!)
-        return ok(result)
-      } catch (e) {
-        await notifyIfRotationLocked()
-        return fail(e)
-      } finally {
-        rotationsRunning -= 1
-      }
+      return withRotation(async () => {
+        try {
+          requireVault()
+          touchActivity()
+          const kfContents = keyFileContents ? readKeyFileContents(keyFileContents) : undefined
+          const result = await changePassword(currentPassword, newPassword, kfContents)
+          markIssuedRecoveryKey(getVaultPath()!)
+          return ok(result)
+        } catch (e) {
+          await notifyIfRotationLocked()
+          return fail(e)
+        }
+      })
     }
   )
 
@@ -772,42 +654,40 @@ export function registerIpcHandlers(
   handle(
     'vault:regenerate-recovery-key',
     async (_e, password: string, keyFileContents?: Uint8Array) => {
+      return withRotation(async () => {
+        try {
+          requireVault()
+          touchActivity()
+          const kfContents = keyFileContents ? readKeyFileContents(keyFileContents) : undefined
+          const result = await changePassword(password, password, kfContents)
+          markIssuedRecoveryKey(getVaultPath()!)
+          return ok(result)
+        } catch (e) {
+          await notifyIfRotationLocked()
+          return fail(e)
+        }
+      })
+    }
+  )
+
+  handle('vault:rotate-credentials', async (_e, newPassword: string) => {
+    return withRotation(async () => {
       try {
-        rotationsRunning += 1
         requireVault()
         touchActivity()
-        const kfContents = keyFileContents ? readKeyFileContents(keyFileContents) : undefined
-        const result = await changePassword(password, password, kfContents)
+        const result = await rotateVaultCredentials(newPassword)
         markIssuedRecoveryKey(getVaultPath()!)
         return ok(result)
       } catch (e) {
         await notifyIfRotationLocked()
         return fail(e)
-      } finally {
-        rotationsRunning -= 1
       }
-    }
-  )
-
-  handle('vault:rotate-credentials', async (_e, newPassword: string) => {
-    try {
-      rotationsRunning += 1
-      requireVault()
-      touchActivity()
-      const result = await rotateVaultCredentials(newPassword)
-      markIssuedRecoveryKey(getVaultPath()!)
-      return ok(result)
-    } catch (e) {
-      await notifyIfRotationLocked()
-      return fail(e)
-    } finally {
-      rotationsRunning -= 1
-    }
+    })
   })
 
   handle('vault:confirm-recovery-saved', () => {
     try {
-      recoveryConfirmPending = false
+      clearKeyOnScreen()
       // Reading and confirming the key was activity: the auto-lock restarts from here.
       touchActivity()
       const vaultPath = getVaultPath()
@@ -881,21 +761,20 @@ export function registerIpcHandlers(
       if (!isKdfLevelId(kdfLevelId)) {
         return fail(new Error("Couldn't change the level: unknown key derivation level"))
       }
-      try {
-        rotationsRunning += 1
-        requireVault()
-        touchActivity()
-        const kfContents = keyFileContents ? readKeyFileContents(keyFileContents) : undefined
-        const result = await changePassword(password, password, kfContents, kdfLevelId)
-        markIssuedRecoveryKey(getVaultPath()!)
-        return ok(result)
-      } catch (e) {
-        await notifyIfRotationLocked()
-        const reason = e instanceof Error ? e.message : String(e)
-        return fail(new Error(`Couldn't change the level: ${reason}`))
-      } finally {
-        rotationsRunning -= 1
-      }
+      return withRotation(async () => {
+        try {
+          requireVault()
+          touchActivity()
+          const kfContents = keyFileContents ? readKeyFileContents(keyFileContents) : undefined
+          const result = await changePassword(password, password, kfContents, kdfLevelId)
+          markIssuedRecoveryKey(getVaultPath()!)
+          return ok(result)
+        } catch (e) {
+          await notifyIfRotationLocked()
+          const reason = e instanceof Error ? e.message : String(e)
+          return fail(new Error(`Couldn't change the level: ${reason}`))
+        }
+      })
     }
   )
 
@@ -1008,39 +887,37 @@ export function registerIpcHandlers(
   })
 
   handle('vault:configure-key-file', async (_e, password: string, keyFileContents: Uint8Array) => {
-    try {
-      rotationsRunning += 1
-      requireVault()
-      touchActivity()
-      const kfContents = readKeyFileContents(keyFileContents)
-      const result = await configureKeyFile(password, kfContents)
-      markIssuedRecoveryKey(getVaultPath()!)
-      recordVaultUsedNonFatal('vault:configure-key-file', getVaultPath()!)
-      return ok(result)
-    } catch (e) {
-      await notifyIfRotationLocked()
-      return fail(e)
-    } finally {
-      rotationsRunning -= 1
-    }
+    return withRotation(async () => {
+      try {
+        requireVault()
+        touchActivity()
+        const kfContents = readKeyFileContents(keyFileContents)
+        const result = await configureKeyFile(password, kfContents)
+        markIssuedRecoveryKey(getVaultPath()!)
+        recordVaultUsedNonFatal('vault:configure-key-file', getVaultPath()!)
+        return ok(result)
+      } catch (e) {
+        await notifyIfRotationLocked()
+        return fail(e)
+      }
+    })
   })
 
   handle('vault:remove-key-file', async (_e, password: string, keyFileContents: Uint8Array) => {
-    try {
-      rotationsRunning += 1
-      requireVault()
-      touchActivity()
-      const kfContents = readKeyFileContents(keyFileContents)
-      const result = await removeKeyFile(password, kfContents)
-      markIssuedRecoveryKey(getVaultPath()!)
-      recordVaultUsedNonFatal('vault:remove-key-file', getVaultPath()!)
-      return ok(result)
-    } catch (e) {
-      await notifyIfRotationLocked()
-      return fail(e)
-    } finally {
-      rotationsRunning -= 1
-    }
+    return withRotation(async () => {
+      try {
+        requireVault()
+        touchActivity()
+        const kfContents = readKeyFileContents(keyFileContents)
+        const result = await removeKeyFile(password, kfContents)
+        markIssuedRecoveryKey(getVaultPath()!)
+        recordVaultUsedNonFatal('vault:remove-key-file', getVaultPath()!)
+        return ok(result)
+      } catch (e) {
+        await notifyIfRotationLocked()
+        return fail(e)
+      }
+    })
   })
 
   handle('vault:status', async () => {
@@ -1108,7 +985,8 @@ export function registerIpcHandlers(
   // The app's only renderer reload. Resolves true once reloading, false when it locked instead.
   handle('app:reload-window', async () => {
     try {
-      if (isCreating) return fail('A vault is being created. Try again once it is ready.')
+      const refused = reloadRefusal()
+      if (refused) return fail(refused)
       const win = requireWin()
       cancelPendingConfirmations()
       const { recycled } = await lockAndRecycle(win, { drainTimeoutMs: RELOAD_DRAIN_TIMEOUT_MS })

@@ -4,9 +4,8 @@ import { vi } from 'vitest'
 
 import { rendererIndexPath } from '@main/security/url-guard'
 
-// The gates in ipc-handlers.ts park vault:open on a module-level resolver until the renderer
-// answers; these cover the cancel paths that unwedge it. Only what vault:open touches up to the
-// gates is mocked.
+// The gates park vault:open until the renderer answers; these cover the cancel paths that unwedge
+// it. Only what vault:open touches up to the gates is mocked.
 
 type Handler = (event: unknown, ...args: unknown[]) => unknown
 

@@ -68,7 +68,7 @@ describe('app:reload-window', () => {
     expect(fake.crash).toHaveBeenCalledOnce()
   })
 
-  // A gate left parked would leave isUnlocking set, so the reloaded page's unlock would fail
+  // A gate left parked would keep the unlock running, so the reloaded page's unlock would fail
   // with "Unlock already in progress" instead of reaching the gate again.
   it.each([
     ['migration', 'vault:migration-required', false],
