@@ -40,7 +40,7 @@ vi.mock('@main/vault/crypto', () => ({
   KEY_FILE_MAX_BYTES: 0,
   readKeyFileContents: (c: Uint8Array) => c
 }))
-vi.mock('@main/vault/vault', () => ({
+vi.mock('@main/vault/engine', () => ({
   isVaultOpen: vi.fn(() => true),
   getVaultPath: vi.fn(() => VAULT),
   closeVault: vi.fn(async () => ({ packFailed: false })),
@@ -63,9 +63,11 @@ function invoke(channel: string, ...args: unknown[]): Promise<unknown> {
   return Promise.resolve(fn({ sender: {}, senderFrame }, ...args))
 }
 
-let ipc: typeof import('@main/ipc-handlers')
+let ipc: typeof import('@main/ipc-handlers') &
+  typeof import('@main/vault/lock') &
+  typeof import('@main/vault/session')
 let prefs: typeof import('@main/prefs/prefs')
-let vault: typeof import('@main/vault/vault')
+let vault: typeof import('@main/vault/engine')
 
 const win = {
   isDestroyed: () => false,
@@ -77,8 +79,12 @@ async function load(): Promise<void> {
   vi.resetModules()
   vi.clearAllMocks()
   prefs = await import('@main/prefs/prefs')
-  vault = await import('@main/vault/vault')
-  ipc = await import('@main/ipc-handlers')
+  vault = await import('@main/vault/engine')
+  ipc = {
+    ...(await import('@main/ipc-handlers')),
+    ...(await import('@main/vault/lock')),
+    ...(await import('@main/vault/session'))
+  }
   ipc.registerIpcHandlers(win as never, () => null)
 }
 

@@ -23,7 +23,7 @@ import { fail, handle, ok, readFully, requireVault } from '../ipc/core'
 import { logError } from '../log/log'
 import { getPref } from '../prefs/prefs'
 import { memzero } from '../vault/crypto'
-import { getDb, getMasterKey, withVaultLock } from '../vault/vault'
+import { getDb, getMasterKey, withVaultLock } from '../vault/engine'
 import { dedupeName, parseMarkdownFile, serializeNote, toSafeFilename } from './markdown-io'
 
 // Exported files are plaintext: on Linux and macOS the default 0644 would let other local

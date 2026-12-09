@@ -57,7 +57,7 @@ vi.mock('@main/vault/crypto', () => ({
 }))
 
 // Mirrors runMigrations: a declined schema gate surfaces as SCHEMA_MIGRATION_CANCELLED.
-vi.mock('@main/vault/vault', () => ({
+vi.mock('@main/vault/engine', () => ({
   getVaultPath: vi.fn(() => null),
   withVaultLock: vi.fn(<T>(fn: () => Promise<T>) => fn()),
   isVaultOpen: vi.fn(() => false),
@@ -161,9 +161,11 @@ export async function flush(): Promise<void> {
 }
 
 type Modules = {
-  ipc: typeof import('@main/ipc-handlers')
+  ipc: typeof import('@main/ipc-handlers') &
+    typeof import('@main/vault/lock') &
+    typeof import('@main/vault/session')
   container: typeof import('@main/vault/container')
-  vault: typeof import('@main/vault/vault')
+  vault: typeof import('@main/vault/engine')
   prefs: typeof import('@main/prefs/prefs')
 }
 
@@ -174,11 +176,15 @@ export async function loadIpcModules(): Promise<Modules> {
   vi.clearAllMocks()
   const container = await import('@main/vault/container')
   vi.mocked(container.shouldWarnOpeningInDevBuild).mockReturnValue(false)
-  const vault = await import('@main/vault/vault')
+  const vault = await import('@main/vault/engine')
   vi.mocked(vault.isVaultOpen).mockReturnValue(false)
   vi.mocked(vault.closeVault).mockClear()
   const prefs = await import('@main/prefs/prefs')
   vi.mocked(prefs.getPref).mockReturnValue(0)
-  const ipc = await import('@main/ipc-handlers')
+  const ipc = {
+    ...(await import('@main/ipc-handlers')),
+    ...(await import('@main/vault/lock')),
+    ...(await import('@main/vault/session'))
+  }
   return { ipc, container, vault, prefs }
 }

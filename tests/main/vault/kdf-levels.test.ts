@@ -13,7 +13,7 @@ import {
   getKdfLevelFromOpenVault,
   openVault,
   openVaultWithRecovery
-} from '@main/vault/vault'
+} from '@main/vault/engine'
 import { DEFAULT_KDF_LEVEL_ID, KDF_LEVELS } from '@shared/kdf-levels'
 
 // Pass-through spy so one derivation can be made to fail like an Argon2 allocation error.

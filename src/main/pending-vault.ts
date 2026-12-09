@@ -1,6 +1,6 @@
 import type { PendingVault } from '@shared/types'
 
-// Its own module so both file-opener.ts and ipc-handlers.ts can write it without importing
+// Its own module so both file-opener.ts and vault/ipc.ts can write it without importing
 // each other. Read once by the next renderer that boots.
 let pendingVault: PendingVault | null = null
 

@@ -9,7 +9,7 @@ import type { Note } from '@shared/types'
 import { rendererIndexPath } from '@main/security/url-guard'
 import { clearClipboardIfOurs } from '@main/clipboard/clipboard-guard'
 import { promoteVaultToTop } from '@main/prefs/prefs'
-import { closeVault, createVault, isVaultOpen, openVault } from '@main/vault/vault'
+import { closeVault, createVault, isVaultOpen, openVault } from '@main/vault/engine'
 
 // Drives each close path through the real IPC handlers and vault module: an edit followed by
 // the autosave's notes:list must still be packed, never reach doCloseVault() as skipPack.
@@ -63,7 +63,9 @@ async function invoke<T>(channel: string, ...args: unknown[]): Promise<T> {
 }
 
 describe('every close path packs the latest edit (issue #61)', () => {
-  let ipc: typeof import('@main/ipc-handlers')
+  let ipc: typeof import('@main/ipc-handlers') &
+    typeof import('@main/vault/lock') &
+    typeof import('@main/vault/session')
   let vaultDir: string
   let vaultPath: string
   let otherVaultPath: string
@@ -73,7 +75,11 @@ describe('every close path packs the latest edit (issue #61)', () => {
   }
 
   beforeAll(async () => {
-    ipc = await import('@main/ipc-handlers')
+    ipc = {
+      ...(await import('@main/ipc-handlers')),
+      ...(await import('@main/vault/lock')),
+      ...(await import('@main/vault/session'))
+    }
     ipc.registerIpcHandlers(win as never, () => null)
 
     vaultDir = mkdtempSync(join(tmpdir(), 'notvex-test-'))

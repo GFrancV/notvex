@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { withVaultLock } from '@main/vault/vault'
+import { withVaultLock } from '@main/vault/engine'
 
 // Pure ordering tests — no vault/crypto involved, deliberately fast and
 // deterministic. Proving a race is closed needs controlled timing, which
@@ -70,7 +70,7 @@ describe('withVaultLock (issue #16 follow-up: concurrency hardening)', () => {
     // Pins non-reentrancy so it's never "fixed" into tolerating a nested call. Runs on a freshly
     // imported module (vi.resetModules()) because this wedges its vaultOpLock forever.
     vi.resetModules()
-    const { withVaultLock: isolatedWithVaultLock } = await import('@main/vault/vault')
+    const { withVaultLock: isolatedWithVaultLock } = await import('@main/vault/engine')
 
     const reentrant = isolatedWithVaultLock(async () => {
       await isolatedWithVaultLock(async () => {})

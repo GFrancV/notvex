@@ -4,7 +4,7 @@ import { parseArgs } from 'util'
 
 import { addTagToNote, createNote, createTag, dbRun, trashNote, updateNote } from '@main/db/queries'
 import { isValidNotvexFile } from '@main/vault/container'
-import { closeVault, createVault, getDb, getMasterKey } from '@main/vault/vault'
+import { closeVault, createVault, getDb, getMasterKey } from '@main/vault/engine'
 import { KDF_LEVELS } from '@shared/kdf-levels'
 import { PASSWORD_MIN_LENGTH } from '@shared/types'
 

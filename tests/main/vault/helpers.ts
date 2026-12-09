@@ -18,7 +18,7 @@ import {
   openVault,
   removeKeyFile,
   rotateVaultCredentials
-} from '@main/vault/vault'
+} from '@main/vault/engine'
 
 interface RawNoteRow {
   id: string

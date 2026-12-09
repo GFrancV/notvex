@@ -13,7 +13,7 @@ import {
   createVault,
   removeKeyFile,
   rotateVaultCredentials
-} from '@main/vault/vault'
+} from '@main/vault/engine'
 
 describe('devBuild propagation (issue #34)', () => {
   let vaultDir: string | undefined

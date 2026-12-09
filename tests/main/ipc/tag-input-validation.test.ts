@@ -30,7 +30,7 @@ vi.mock('@main/prefs/prefs', () => ({ getPref: vi.fn(() => 0) }))
 vi.mock('@main/vault/backups', () => ({}))
 vi.mock('@main/vault/container', () => ({}))
 vi.mock('@main/vault/crypto', () => ({ KEY_FILE_MAX_BYTES: 0 }))
-vi.mock('@main/vault/vault', () => ({
+vi.mock('@main/vault/engine', () => ({
   getDb: vi.fn(() => ({})),
   isVaultOpen: vi.fn(() => true),
   withVaultLock: vi.fn(<T>(fn: () => Promise<T>) => fn())
@@ -44,9 +44,10 @@ vi.mock('@main/db/queries', () => ({
 vi.mock('@main/clipboard/clipboard-guard', () => ({}))
 vi.mock('@main/drain-renderer', () => ({}))
 
-const { registerIpcHandlers, stopAutoLockTimer } = await import('@main/ipc-handlers')
+const { registerIpcHandlers } = await import('@main/ipc-handlers')
+const { stopAutoLockTimer } = await import('@main/vault/lock')
 const { createTag, createTagAndAssign, listTags, updateTag } = await import('@main/db/queries')
-const { isVaultOpen, withVaultLock } = await import('@main/vault/vault')
+const { isVaultOpen, withVaultLock } = await import('@main/vault/engine')
 
 const event = { senderFrame: { url: pathToFileURL(rendererIndexPath).href } }
 

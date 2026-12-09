@@ -14,7 +14,7 @@ import {
   isVaultOpen,
   openVault,
   withVaultLock
-} from '@main/vault/vault'
+} from '@main/vault/engine'
 
 // Pass-through spy so the Argon2 params can be stubbed.
 vi.mock('@main/vault/crypto', async (importOriginal) => {

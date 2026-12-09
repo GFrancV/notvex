@@ -12,7 +12,7 @@ import {
   getDb,
   getMasterKey,
   withVaultLock
-} from '@main/vault/vault'
+} from '@main/vault/engine'
 
 // Characterization: reproduces with real data the race that makes note handlers need
 // withVaultLock (a write landing mid-rotation), with deterministic timing.

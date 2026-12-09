@@ -5,7 +5,9 @@ import { fakeWindow, invoke, loadIpcModules } from './confirmation-gates/harness
 // kdf:measure runs one real derivation, so the timing itself is mocked: these cover what main
 // accepts and how it reports the result.
 describe('kdf:measure', () => {
-  let ipc: typeof import('@main/ipc-handlers')
+  let ipc: typeof import('@main/ipc-handlers') &
+    typeof import('@main/vault/lock') &
+    typeof import('@main/vault/session')
   let crypto: typeof import('@main/vault/crypto')
 
   beforeEach(async () => {

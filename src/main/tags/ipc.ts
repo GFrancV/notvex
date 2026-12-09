@@ -13,7 +13,7 @@ import {
   updateTag
 } from '../db/queries'
 import { fail, handle, ok, requireVault } from '../ipc/core'
-import { getDb, withVaultLock } from '../vault/vault'
+import { getDb, withVaultLock } from '../vault/engine'
 
 // The renderer's maxLength and color picker only limit what the UI offers, so any caller of
 // window.notvex.tags.* reaches here unchecked. Validated on write only: tags stored before these

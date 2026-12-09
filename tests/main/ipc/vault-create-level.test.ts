@@ -5,8 +5,10 @@ import { fakeWindow, invoke, loadIpcModules } from './confirmation-gates/harness
 // The level is the only crypto parameter the renderer picks, so main accepts only ids from the
 // closed list and never forwards anything else to createVault.
 describe('vault:create level', () => {
-  let ipc: typeof import('@main/ipc-handlers')
-  let vault: typeof import('@main/vault/vault')
+  let ipc: typeof import('@main/ipc-handlers') &
+    typeof import('@main/vault/lock') &
+    typeof import('@main/vault/session')
+  let vault: typeof import('@main/vault/engine')
 
   beforeEach(async () => {
     ;({ ipc, vault } = await loadIpcModules())

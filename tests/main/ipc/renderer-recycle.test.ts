@@ -39,7 +39,7 @@ vi.mock('@main/vault/container', () => ({
   vaultFileStatus: vi.fn(() => 'usable')
 }))
 vi.mock('@main/vault/crypto', () => ({ KEY_FILE_MAX_BYTES: 0 }))
-vi.mock('@main/vault/vault', () => ({
+vi.mock('@main/vault/engine', () => ({
   isVaultOpen: vi.fn(() => vault.open),
   getVaultPath: vi.fn(() => vault.path),
   closeVault: vi.fn(async () => {
@@ -87,9 +87,11 @@ function makeWin(): {
 }
 
 describe('renderer recycle on lock', () => {
-  let ipc: typeof import('@main/ipc-handlers')
+  let ipc: typeof import('@main/ipc-handlers') &
+    typeof import('@main/vault/lock') &
+    typeof import('@main/vault/session')
   let pending: typeof import('@main/pending-vault')
-  let vaultMod: typeof import('@main/vault/vault')
+  let vaultMod: typeof import('@main/vault/engine')
   let win: ReturnType<typeof makeWin>
   // Never let a real process.kill run from a test
   let kill: MockInstance<typeof process.kill>
@@ -100,9 +102,13 @@ describe('renderer recycle on lock', () => {
     vi.clearAllMocks()
     vault.open = true
     vault.path = 'C:/vaults/work.nvx'
-    ipc = await import('@main/ipc-handlers')
+    ipc = {
+      ...(await import('@main/ipc-handlers')),
+      ...(await import('@main/vault/lock')),
+      ...(await import('@main/vault/session'))
+    }
     pending = await import('@main/pending-vault')
-    vaultMod = await import('@main/vault/vault')
+    vaultMod = await import('@main/vault/engine')
     win = makeWin()
     kill = vi.spyOn(process, 'kill').mockImplementation(() => true)
     ipc.registerIpcHandlers(win as never, () => null)

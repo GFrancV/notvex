@@ -12,7 +12,7 @@ import {
   getMasterKey,
   openVault,
   openVaultWithRecovery
-} from '@main/vault/vault'
+} from '@main/vault/engine'
 
 import { generateVault } from '../../../scripts/lib/demo-vault'
 

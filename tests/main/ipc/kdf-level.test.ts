@@ -3,8 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fakeWindow, invoke, loadIpcModules } from './confirmation-gates/harness'
 
 describe('vault:get-kdf-level', () => {
-  let ipc: typeof import('@main/ipc-handlers')
-  let vault: typeof import('@main/vault/vault')
+  let ipc: typeof import('@main/ipc-handlers') &
+    typeof import('@main/vault/lock') &
+    typeof import('@main/vault/session')
+  let vault: typeof import('@main/vault/engine')
 
   beforeEach(async () => {
     ;({ ipc, vault } = await loadIpcModules())
@@ -26,8 +28,10 @@ describe('vault:get-kdf-level', () => {
 })
 
 describe('vault:change-kdf-level', () => {
-  let ipc: typeof import('@main/ipc-handlers')
-  let vault: typeof import('@main/vault/vault')
+  let ipc: typeof import('@main/ipc-handlers') &
+    typeof import('@main/vault/lock') &
+    typeof import('@main/vault/session')
+  let vault: typeof import('@main/vault/engine')
 
   beforeEach(async () => {
     ;({ ipc, vault } = await loadIpcModules())

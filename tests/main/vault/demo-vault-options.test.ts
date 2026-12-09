@@ -20,7 +20,7 @@ import {
   getKdfLevelFromOpenVault,
   getMasterKey,
   openVault
-} from '@main/vault/vault'
+} from '@main/vault/engine'
 
 import { generateFromArgs } from '../../../scripts/lib/demo-vault'
 

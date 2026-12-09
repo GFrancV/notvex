@@ -16,7 +16,7 @@ import {
   rotateVaultCredentials,
   syncContainer,
   withVaultLock
-} from '@main/vault/vault'
+} from '@main/vault/engine'
 import { readNoteTitlesFromPackedContainer, forceNextDbRunToFail } from './helpers'
 
 describe('packContainer WAL checkpoint (issue #16 regression)', () => {

@@ -4,7 +4,7 @@ import { join } from 'path'
 
 import { afterEach, describe, expect, it } from 'vitest'
 
-import { changePassword, createVault, rotateVaultCredentials } from '@main/vault/vault'
+import { changePassword, createVault, rotateVaultCredentials } from '@main/vault/engine'
 
 const TOO_SHORT = "Couldn't set the password: it needs at least 12 characters"
 

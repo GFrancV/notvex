@@ -18,7 +18,7 @@ import {
   openVault,
   openVaultWithRecovery,
   rotateVaultCredentials
-} from '@main/vault/vault'
+} from '@main/vault/engine'
 import {
   ROTATION_CASES,
   readNoteTitlesFromPackedContainer,

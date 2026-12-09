@@ -4,7 +4,7 @@ import { readSync } from 'fs'
 
 import type { IpcResult } from '@shared/types'
 import { isTrustedFrame } from '../security/url-guard'
-import { isVaultOpen } from '../vault/vault'
+import { isVaultOpen } from '../vault/engine'
 
 export type { IpcResult }
 

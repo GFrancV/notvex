@@ -44,7 +44,7 @@ vi.mock('@main/vault/crypto', () => ({
 // lock from an OS dialog left open outside it.
 const lock = vi.hoisted(() => ({ depth: 0 }))
 
-vi.mock('@main/vault/vault', () => ({
+vi.mock('@main/vault/engine', () => ({
   getDb: vi.fn(() => ({})),
   getMasterKey: vi.fn(() => new Uint8Array(32)),
   isVaultOpen: vi.fn(() => true),
@@ -66,9 +66,10 @@ vi.mock('@main/db/queries', () => ({
 vi.mock('@main/clipboard/clipboard-guard', () => ({}))
 vi.mock('@main/drain-renderer', () => ({}))
 
-const { registerIpcHandlers, stopAutoLockTimer } = await import('@main/ipc-handlers')
+const { registerIpcHandlers } = await import('@main/ipc-handlers')
+const { stopAutoLockTimer } = await import('@main/vault/lock')
 const { getNote, getNoteTitle, importNotes, listNotes } = await import('@main/db/queries')
-const { isVaultOpen } = await import('@main/vault/vault')
+const { isVaultOpen } = await import('@main/vault/engine')
 const { memzero } = await import('@main/vault/crypto')
 const { logError } = await import('@main/log/log')
 const { getPref } = await import('@main/prefs/prefs')

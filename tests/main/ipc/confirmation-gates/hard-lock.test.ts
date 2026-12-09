@@ -11,9 +11,11 @@ const LOCKED_DURING_UNLOCK =
   "Couldn't unlock the vault: it was locked while it opened. Unlock it again"
 
 describe('hard lock during an unlock', () => {
-  let ipc: typeof import('@main/ipc-handlers')
+  let ipc: typeof import('@main/ipc-handlers') &
+    typeof import('@main/vault/lock') &
+    typeof import('@main/vault/session')
   let container: typeof import('@main/vault/container')
-  let vault: typeof import('@main/vault/vault')
+  let vault: typeof import('@main/vault/engine')
   let pending: typeof import('@main/pending-vault')
   let fake: ReturnType<typeof fakeWindow>
   let open: boolean
