@@ -4,7 +4,7 @@ import { join } from 'path'
 
 import { afterEach, describe, expect, it } from 'vitest'
 
-import { createNote } from '@main/db/queries'
+import { createNote } from '@main/vault/db/queries'
 import {
   closeVault,
   createVault,

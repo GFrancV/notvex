@@ -18,7 +18,7 @@ import type { PendingVault } from '@shared/types'
 import { dialogDefaultPath, rememberDialogDir } from '../dialog-dir'
 import { logError } from '../log/log'
 import { fail, handle, type IpcResult, ok, readFully, requireVault } from '../ipc/core'
-import type { SchemaMigrationGate } from '../db/migrations'
+import type { SchemaMigrationGate } from './db/migrations'
 import {
   clearRecoveryUnconfirmed,
   getCurrentVaultPath,

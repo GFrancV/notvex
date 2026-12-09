@@ -7,7 +7,7 @@ import type sqlite3 from '@journeyapps/sqlcipher'
 import sqlcipher from '@journeyapps/sqlcipher'
 import { expect, vi, type Mock } from 'vitest'
 
-import { dbAll } from '@main/db/queries'
+import { dbAll } from '@main/vault/db/queries'
 import { readContainer } from '@main/vault/container'
 import { decryptField, deriveKey, memzero } from '@main/vault/crypto'
 import {

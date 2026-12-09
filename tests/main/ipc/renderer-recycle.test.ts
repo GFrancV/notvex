@@ -53,7 +53,7 @@ vi.mock('@main/vault/engine', () => ({
     throw new Error('rekey failed')
   })
 }))
-vi.mock('@main/db/queries', () => ({}))
+vi.mock('@main/vault/db/queries', () => ({}))
 vi.mock('@main/log/error-log', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@main/log/error-log')>()),
   appendError: vi.fn()

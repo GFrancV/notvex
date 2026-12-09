@@ -5,7 +5,7 @@ import { join } from 'path'
 import sqlcipher from '@journeyapps/sqlcipher'
 import { afterEach, describe, expect, it } from 'vitest'
 
-import { dbRun } from '@main/db/queries'
+import { dbRun } from '@main/vault/db/queries'
 import {
   closeVault,
   createVault,

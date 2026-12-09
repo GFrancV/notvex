@@ -6,7 +6,7 @@ import type sqlite3 from '@journeyapps/sqlcipher'
 import sqlcipher from '@journeyapps/sqlcipher'
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
-import { runMigrations } from '@main/db/migrations'
+import { runMigrations } from '@main/vault/db/migrations'
 import {
   addTagToNote,
   createNote,
@@ -18,7 +18,7 @@ import {
   getNote,
   trashNote,
   updateNote
-} from '@main/db/queries'
+} from '@main/vault/db/queries'
 import { initSodium } from '@main/vault/crypto'
 
 // A plain (unkeyed) database: the query layer is what's under test, not SQLCipher, and

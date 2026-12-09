@@ -4,7 +4,7 @@ import { join } from 'path'
 
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
-import { createNote, getNote, listNotes, updateNote } from '@main/db/queries'
+import { createNote, getNote, listNotes, updateNote } from '@main/vault/db/queries'
 import { getArgon2Params } from '@main/vault/crypto'
 import {
   closeVault,

@@ -84,7 +84,7 @@ vi.mock('@main/vault/engine', () => ({
   )
 }))
 
-vi.mock('@main/db/queries', () => ({}))
+vi.mock('@main/vault/db/queries', () => ({}))
 vi.mock('@main/clipboard/clipboard-guard', () => ({
   clearClipboardIfOurs: vi.fn(async () => undefined)
 }))

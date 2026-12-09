@@ -33,13 +33,13 @@ vi.mock('@main/vault/engine', () => ({
   isVaultOpen: vi.fn(() => true),
   withVaultLock: vi.fn(<T>(fn: () => Promise<T>) => fn())
 }))
-vi.mock('@main/db/queries', () => ({ getNoteCounts: vi.fn() }))
+vi.mock('@main/vault/db/queries', () => ({ getNoteCounts: vi.fn() }))
 vi.mock('@main/clipboard/clipboard-guard', () => ({}))
 vi.mock('@main/drain-renderer', () => ({}))
 
 const { registerIpcHandlers } = await import('@main/ipc-handlers')
 const { stopAutoLockTimer } = await import('@main/vault/lock')
-const { getNoteCounts } = await import('@main/db/queries')
+const { getNoteCounts } = await import('@main/vault/db/queries')
 const { isVaultOpen, withVaultLock } = await import('@main/vault/engine')
 
 const event = { senderFrame: { url: pathToFileURL(rendererIndexPath).href } }

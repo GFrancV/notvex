@@ -7,8 +7,8 @@ import type sqlite3 from '@journeyapps/sqlcipher'
 import sqlcipher from '@journeyapps/sqlcipher'
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
-import { runMigrations } from '@main/db/migrations'
-import { createNote, getNoteTitle } from '@main/db/queries'
+import { runMigrations } from '@main/vault/db/migrations'
+import { createNote, getNoteTitle } from '@main/vault/db/queries'
 import { initSodium } from '@main/vault/crypto'
 
 const masterKey = new Uint8Array(randomBytes(32))

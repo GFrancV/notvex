@@ -7,7 +7,7 @@ import type sqlite3 from '@journeyapps/sqlcipher'
 import sqlcipher from '@journeyapps/sqlcipher'
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
-import { runMigrations } from '@main/db/migrations'
+import { runMigrations } from '@main/vault/db/migrations'
 import {
   createTag,
   dbAll,
@@ -17,7 +17,7 @@ import {
   listTags,
   type ImportRead,
   type Note
-} from '@main/db/queries'
+} from '@main/vault/db/queries'
 import type { MarkdownNote } from '@main/notes/markdown-io'
 import { initSodium } from '@main/vault/crypto'
 import { PRESET_COLORS } from '@shared/types'

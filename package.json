@@ -49,7 +49,7 @@
     "test:watch": "vitest",
     "test:main": "vitest run tests/main",
     "test:vault": "vitest run tests/main/vault",
-    "test:db": "vitest run tests/main/db",
+    "test:db": "vitest run tests/main/vault/db",
     "test:ipc": "vitest run tests/main/ipc",
     "test:app": "vitest run tests/main/app",
     "test:preload": "vitest run tests/preload",
