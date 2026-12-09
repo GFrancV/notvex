@@ -19,6 +19,8 @@ import { devRendererUrl, rendererIndexPath } from './security/url-guard'
 import { isVaultOpen } from './vault/vault'
 
 const CRASH_RELOAD_GUARD_MS = 30_000
+// About twice the slowest first paint measured on a PC whose GPU Chromium blocks
+const FIRST_SHOW_FALLBACK_MS = 10_000
 
 const isMac = process.platform === 'darwin'
 const isWindows = process.platform === 'win32'
@@ -30,6 +32,7 @@ export function createWindow(takePendingVault: () => PendingVault | null): Brows
     height: 800,
     minWidth: 1020,
     minHeight: 740,
+    show: false,
     backgroundColor: '#0a0a0a',
     titleBarStyle: 'hidden',
     ...((isWindows || isLinux) && {
@@ -59,6 +62,17 @@ export function createWindow(takePendingVault: () => PendingVault | null): Brows
 
   // The app menu only exists for its accelerators; the custom title bar has no room for a bar.
   win.setMenuBarVisibility(false)
+
+  // Shown before its first frame, the window comes up white and without its controls where
+  // Chromium blocks the GPU. A page that never paints must still not leave the app running
+  // with no window to close. Showing it a second time would refocus or restore it.
+  const showOnce = (): void => {
+    clearTimeout(firstShowFallback)
+    win.off('ready-to-show', showOnce)
+    win.show()
+  }
+  const firstShowFallback = setTimeout(showOnce, FIRST_SHOW_FALLBACK_MS)
+  win.once('ready-to-show', showOnce)
 
   if (!app.isPackaged) {
     win.setTitle('Notvex - Dev')
@@ -150,6 +164,7 @@ export function createWindow(takePendingVault: () => PendingVault | null): Brows
   win.webContents.on('did-navigate', onRendererGone)
 
   win.on('closed', () => {
+    clearTimeout(firstShowFallback)
     // A destroyed window can never answer a pending migration / dev-build
     // prompt, so settle it here or the next unlock stays wedged.
     cancelPendingConfirmations()

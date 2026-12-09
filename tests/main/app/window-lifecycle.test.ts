@@ -24,6 +24,7 @@ vi.mock('electron', async () => {
     setContentProtection = vi.fn()
     isDestroyed = vi.fn(() => false)
     close = vi.fn()
+    show = vi.fn()
   }
   return {
     app: { isPackaged: true },
@@ -455,5 +456,78 @@ describe('createWindow: close while locking', () => {
 
     expect(second.preventDefault).toHaveBeenCalledTimes(1)
     expect(closeVaultDrained).toHaveBeenCalledTimes(1)
+  })
+})
+
+// A window shown before its first frame comes up white and without its controls on a PC whose
+// GPU Chromium blocks, so it stays hidden until it has been painted.
+describe('createWindow: first show', () => {
+  let createWindow: typeof import('@main/window').createWindow
+
+  beforeEach(async () => {
+    vi.clearAllMocks()
+    ;({ createWindow } = await import('@main/window'))
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('creates the window hidden', () => {
+    const win = createWindow(() => null) as unknown as {
+      options: Electron.BrowserWindowConstructorOptions
+    }
+
+    expect(win.options.show).toBe(false)
+  })
+
+  it('shows the window on its first ready-to-show', () => {
+    const win = createWindow(() => null)
+
+    win.emit('ready-to-show')
+    win.emit('ready-to-show')
+
+    expect(win.show).toHaveBeenCalledTimes(1)
+  })
+
+  it("shows the window anyway when ready-to-show doesn't arrive in time", () => {
+    vi.useFakeTimers()
+    const win = createWindow(() => null)
+
+    vi.advanceTimersByTime(9_999)
+    expect(win.show).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(1)
+
+    expect(win.show).toHaveBeenCalledTimes(1)
+  })
+
+  it("doesn't show the window again once ready-to-show has shown it", () => {
+    vi.useFakeTimers()
+    const win = createWindow(() => null)
+
+    win.emit('ready-to-show')
+    vi.advanceTimersByTime(10_000)
+
+    expect(win.show).toHaveBeenCalledTimes(1)
+  })
+
+  it("doesn't show the window again when ready-to-show arrives after the fallback", () => {
+    vi.useFakeTimers()
+    const win = createWindow(() => null)
+
+    vi.advanceTimersByTime(10_000)
+    win.emit('ready-to-show')
+
+    expect(win.show).toHaveBeenCalledTimes(1)
+  })
+
+  it('leaves a window closed before the fallback alone', () => {
+    vi.useFakeTimers()
+    const win = createWindow(() => null)
+
+    win.emit('closed')
+    vi.advanceTimersByTime(10_000)
+
+    expect(win.show).not.toHaveBeenCalled()
   })
 })
