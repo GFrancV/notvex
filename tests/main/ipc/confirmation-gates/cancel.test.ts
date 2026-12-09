@@ -82,7 +82,7 @@ describe('confirmation gates: cancelPendingConfirmations (issue #36)', () => {
     ipc.cancelPendingConfirmations()
 
     // Reaching the gate again (instead of 'Unlock already in progress' or
-    // 'dialog is already open') proves isUnlocking and the resolver were reset.
+    // 'dialog is already open') proves the unlock and its gate were both ended.
     await expect(second).resolves.toEqual({
       success: false,
       error: 'DEV_BUILD_WARNING_CANCELLED'
@@ -99,7 +99,7 @@ describe('confirmation gates: cancelPendingConfirmations (issue #36)', () => {
       error: 'DEV_BUILD_WARNING_CANCELLED'
     })
 
-    // Its own finally must have reset isUnlocking too.
+    // Its own finally must have ended the unlock too.
     const second = invoke('vault:open-with-recovery', '/v.nvx', 'words')
     await flush()
     ipc.cancelPendingConfirmations()

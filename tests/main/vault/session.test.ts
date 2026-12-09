@@ -153,7 +153,7 @@ describe('gates', () => {
   it('refuse a second gate while one is up, and take one again once it is answered', async () => {
     s.startUnlock()
     void s.waitForGate('migration', asked)
-    await expect(s.waitForGate('dev-build', asked)).rejects.toThrow(
+    expect(() => s.waitForGate('dev-build', asked)).toThrow(
       'A confirmation dialog is already open. Complete or cancel it first.'
     )
 

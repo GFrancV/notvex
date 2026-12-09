@@ -114,12 +114,11 @@ export function markRendererReplaced(): void {
 }
 
 // Parks the unlock until requester answers, or until a cancel settles it as not confirmed.
+// Refuses by throwing at once, so the caller never sends a prompt nobody will wait for.
 export function waitForGate(kind: GateKind, requester: WebContents): Promise<GateAnswer> {
-  if (session.kind !== 'unlocking') return Promise.reject(new Error('No unlock is running'))
+  if (session.kind !== 'unlocking') throw new Error('No unlock is running')
   if (session.gate) {
-    return Promise.reject(
-      new Error('A confirmation dialog is already open. Complete or cancel it first.')
-    )
+    throw new Error('A confirmation dialog is already open. Complete or cancel it first.')
   }
   const unlocking = session
   return new Promise((resolve) => {
