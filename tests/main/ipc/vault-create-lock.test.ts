@@ -39,7 +39,7 @@ vi.mock('@main/prefs/prefs', () => ({
 vi.mock('@main/vault/backups', () => ({}))
 vi.mock('@main/vault/container', () => ({}))
 vi.mock('@main/vault/crypto', () => ({ KEY_FILE_MAX_BYTES: 0 }))
-vi.mock('@main/vault/vault', () => ({
+vi.mock('@main/vault/engine', () => ({
   isVaultOpen: vi.fn(() => vault.open),
   getVaultPath: vi.fn(() => vault.path),
   closeVault: vi.fn(async () => {
@@ -49,7 +49,7 @@ vi.mock('@main/vault/vault', () => ({
   }),
   createVault: vi.fn()
 }))
-vi.mock('@main/db/queries', () => ({}))
+vi.mock('@main/vault/db/queries', () => ({}))
 vi.mock('@main/log/error-log', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@main/log/error-log')>()),
   appendError: vi.fn()
@@ -73,9 +73,11 @@ const win = {
 }
 
 describe('hard lock during vault creation', () => {
-  let ipc: typeof import('@main/ipc-handlers')
+  let ipc: typeof import('@main/ipc-handlers') &
+    typeof import('@main/vault/lock') &
+    typeof import('@main/vault/session')
   let pending: typeof import('@main/pending-vault')
-  let vaultMod: typeof import('@main/vault/vault')
+  let vaultMod: typeof import('@main/vault/engine')
   let prefs: typeof import('@main/prefs/prefs')
   let kill: ReturnType<typeof vi.spyOn>
 
@@ -85,9 +87,13 @@ describe('hard lock during vault creation', () => {
     vi.clearAllMocks()
     vault.open = false
     vault.path = null
-    ipc = await import('@main/ipc-handlers')
+    ipc = {
+      ...(await import('@main/ipc-handlers')),
+      ...(await import('@main/vault/lock')),
+      ...(await import('@main/vault/session'))
+    }
     pending = await import('@main/pending-vault')
-    vaultMod = await import('@main/vault/vault')
+    vaultMod = await import('@main/vault/engine')
     prefs = await import('@main/prefs/prefs')
     kill = vi.spyOn(process, 'kill').mockImplementation(() => true)
     ipc.registerIpcHandlers(win as never, () => null)

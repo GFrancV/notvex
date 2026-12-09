@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import type { ImportRead } from '@main/db/queries'
+import type { ImportRead } from '@main/vault/db/queries'
 import { rendererIndexPath } from '@main/security/url-guard'
 
 // Export and import are the only handlers that write or read user-chosen files, and the only
@@ -44,7 +44,7 @@ vi.mock('@main/vault/crypto', () => ({
 // lock from an OS dialog left open outside it.
 const lock = vi.hoisted(() => ({ depth: 0 }))
 
-vi.mock('@main/vault/vault', () => ({
+vi.mock('@main/vault/engine', () => ({
   getDb: vi.fn(() => ({})),
   getMasterKey: vi.fn(() => new Uint8Array(32)),
   isVaultOpen: vi.fn(() => true),
@@ -57,7 +57,7 @@ vi.mock('@main/vault/vault', () => ({
     }
   })
 }))
-vi.mock('@main/db/queries', () => ({
+vi.mock('@main/vault/db/queries', () => ({
   getNote: vi.fn(),
   getNoteTitle: vi.fn(),
   importNotes: vi.fn(),
@@ -66,9 +66,10 @@ vi.mock('@main/db/queries', () => ({
 vi.mock('@main/clipboard/clipboard-guard', () => ({}))
 vi.mock('@main/drain-renderer', () => ({}))
 
-const { registerIpcHandlers, stopAutoLockTimer } = await import('@main/ipc-handlers')
-const { getNote, getNoteTitle, importNotes, listNotes } = await import('@main/db/queries')
-const { isVaultOpen } = await import('@main/vault/vault')
+const { registerIpcHandlers } = await import('@main/ipc-handlers')
+const { stopAutoLockTimer } = await import('@main/vault/lock')
+const { getNote, getNoteTitle, importNotes, listNotes } = await import('@main/vault/db/queries')
+const { isVaultOpen } = await import('@main/vault/engine')
 const { memzero } = await import('@main/vault/crypto')
 const { logError } = await import('@main/log/log')
 const { getPref } = await import('@main/prefs/prefs')
@@ -373,7 +374,7 @@ describe('notes:export-all', () => {
 describe('notes:import', () => {
   const MB = 1024 * 1024
   // What the handler's reader produced for each file, in order. importNotes itself (the
-  // transaction) is covered against a real database in tests/main/db/import-notes.test.ts.
+  // transaction) is covered against a real database in tests/main/vault/db/import-notes.test.ts.
   let reads: ImportRead[]
   // The fake disk. `files`: path → bytes. `special`: FIFOs/devices (size 0, not a regular file).
   // `grown`: what a read returns when the file changed after fstat.

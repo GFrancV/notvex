@@ -5,7 +5,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 
 import { recordVaultUsed } from '@main/prefs/prefs'
 import { rendererIndexPath } from '@main/security/url-guard'
-import { closeVault, isVaultOpen } from '@main/vault/vault'
+import { closeVault, isVaultOpen } from '@main/vault/engine'
 
 // prefs.json is written after the vault change already happened, so a failed write must not
 // turn that change into an error: the renderer would disagree with main about the vault.
@@ -50,7 +50,7 @@ vi.mock('@main/vault/crypto', () => ({
   readKeyFileContents: vi.fn((contents: Uint8Array) => contents)
 }))
 
-vi.mock('@main/vault/vault', () => ({
+vi.mock('@main/vault/engine', () => ({
   getVaultPath: vi.fn(() => '/v.nvx'),
   isVaultOpen: vi.fn(() => false),
   closeVault: vi.fn(async () => ({ packFailed: false })),
@@ -61,7 +61,7 @@ vi.mock('@main/vault/vault', () => ({
   removeKeyFile: vi.fn(async () => ({ mnemonic: 'rotated words' }))
 }))
 
-vi.mock('@main/db/queries', () => ({}))
+vi.mock('@main/vault/db/queries', () => ({}))
 vi.mock('@main/clipboard/clipboard-guard', () => ({
   clearClipboardIfOurs: vi.fn(async () => undefined)
 }))
@@ -80,10 +80,16 @@ function invoke(channel: string, ...args: unknown[]): Promise<unknown> {
 }
 
 describe('a failed prefs write after a successful vault change', () => {
-  let ipc: typeof import('@main/ipc-handlers')
+  let ipc: typeof import('@main/ipc-handlers') &
+    typeof import('@main/vault/lock') &
+    typeof import('@main/vault/session')
 
   beforeAll(async () => {
-    ipc = await import('@main/ipc-handlers')
+    ipc = {
+      ...(await import('@main/ipc-handlers')),
+      ...(await import('@main/vault/lock')),
+      ...(await import('@main/vault/session'))
+    }
     ipc.registerIpcHandlers(win, () => null)
   })
 

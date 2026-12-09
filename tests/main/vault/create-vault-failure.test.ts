@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { makeTempDbPath, writeContainer } from '@main/vault/container'
 import { deriveKey } from '@main/vault/crypto'
 import { allocSecure, freeSecure } from '@main/vault/memlock'
-import { closeVault, createVault, isVaultOpen } from '@main/vault/vault'
+import { closeVault, createVault, isVaultOpen } from '@main/vault/engine'
 
 // Pass-through spies: the tests need the exact key buffer and temp path createVault produced.
 vi.mock('@main/vault/crypto', async (importOriginal) => {

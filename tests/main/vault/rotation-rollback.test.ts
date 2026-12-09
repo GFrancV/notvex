@@ -4,7 +4,7 @@ import { join } from 'path'
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { createNote, getNote } from '@main/db/queries'
+import { createNote, getNote } from '@main/vault/db/queries'
 import { readContainer } from '@main/vault/container'
 import { deriveKey, memzero } from '@main/vault/crypto'
 import { allocSecure, freeSecure } from '@main/vault/memlock'
@@ -18,7 +18,7 @@ import {
   openVault,
   openVaultWithRecovery,
   rotateVaultCredentials
-} from '@main/vault/vault'
+} from '@main/vault/engine'
 import {
   ROTATION_CASES,
   readNoteTitlesFromPackedContainer,

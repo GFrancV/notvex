@@ -4,7 +4,7 @@ import { join } from 'path'
 
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
-import { createNote, getNote, listNotes, updateNote } from '@main/db/queries'
+import { createNote, getNote, listNotes, updateNote } from '@main/vault/db/queries'
 import { getArgon2Params } from '@main/vault/crypto'
 import {
   closeVault,
@@ -14,7 +14,7 @@ import {
   isVaultOpen,
   openVault,
   withVaultLock
-} from '@main/vault/vault'
+} from '@main/vault/engine'
 
 // Pass-through spy so the Argon2 params can be stubbed.
 vi.mock('@main/vault/crypto', async (importOriginal) => {

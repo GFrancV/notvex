@@ -27,8 +27,8 @@ vi.mock('@main/prefs/prefs', () => ({ getPref: vi.fn(() => 0) }))
 vi.mock('@main/vault/backups', () => ({}))
 vi.mock('@main/vault/container', () => ({}))
 vi.mock('@main/vault/crypto', () => ({ KEY_FILE_MAX_BYTES: 0 }))
-vi.mock('@main/vault/vault', () => ({}))
-vi.mock('@main/db/queries', () => ({}))
+vi.mock('@main/vault/engine', () => ({}))
+vi.mock('@main/vault/db/queries', () => ({}))
 vi.mock('@main/clipboard/clipboard-guard', () => ({}))
 vi.mock('@main/drain-renderer', () => ({}))
 vi.mock('@main/log/error-log', () => ({
@@ -38,7 +38,8 @@ vi.mock('@main/log/error-log', () => ({
   readLogTail: vi.fn(() => '2026-01-01T00:00:00.000Z [main] v1.4.0 TypeError')
 }))
 
-const { registerIpcHandlers, stopAutoLockTimer } = await import('@main/ipc-handlers')
+const { registerIpcHandlers } = await import('@main/ipc-handlers')
+const { stopAutoLockTimer } = await import('@main/vault/lock')
 const { appendError, clearLog, ensureLogDir, readLogTail } = await import('@main/log/error-log')
 const { shell } = await import('electron')
 

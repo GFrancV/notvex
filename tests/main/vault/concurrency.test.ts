@@ -4,7 +4,7 @@ import { join } from 'path'
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { createNote, getNote } from '@main/db/queries'
+import { createNote, getNote } from '@main/vault/db/queries'
 import {
   changePassword,
   closeVault,
@@ -12,7 +12,7 @@ import {
   getDb,
   getMasterKey,
   withVaultLock
-} from '@main/vault/vault'
+} from '@main/vault/engine'
 
 // Characterization: reproduces with real data the race that makes note handlers need
 // withVaultLock (a write landing mid-rotation), with deterministic timing.

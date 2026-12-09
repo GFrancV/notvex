@@ -4,19 +4,17 @@ import { join } from 'path'
 import type { PendingVault } from '@shared/types'
 
 import { appendError } from './log/error-log'
-import {
-  cancelPendingConfirmations,
-  closeVaultDrained,
-  isRecoveryConfirmPending,
-  lockVaultAndNotify,
-  markRendererReplaced,
-  registerIpcHandlers,
-  takeRecycleMark
-} from './ipc-handlers'
+import { registerIpcHandlers } from './ipc-handlers'
 import { getPref } from './prefs/prefs'
 import { initAutoUpdater } from './updater/updater'
 import { devRendererUrl, rendererIndexPath } from './security/url-guard'
-import { isVaultOpen } from './vault/vault'
+import { isVaultOpen } from './vault/engine'
+import { closeVaultDrained, lockVaultAndNotify, takeRecycleMark } from './vault/lock'
+import {
+  cancelPendingConfirmations,
+  isRecoveryConfirmPending,
+  markRendererReplaced
+} from './vault/session'
 
 const CRASH_RELOAD_GUARD_MS = 30_000
 

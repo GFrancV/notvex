@@ -27,8 +27,8 @@ vi.mock('@main/prefs/prefs', () => ({ getPref: vi.fn(() => 0) }))
 vi.mock('@main/vault/backups', () => ({}))
 vi.mock('@main/vault/container', () => ({}))
 vi.mock('@main/vault/crypto', () => ({ KEY_FILE_MAX_BYTES: 0 }))
-vi.mock('@main/vault/vault', () => ({ isVaultOpen: vi.fn(() => false) }))
-vi.mock('@main/db/queries', () => ({}))
+vi.mock('@main/vault/engine', () => ({ isVaultOpen: vi.fn(() => false) }))
+vi.mock('@main/vault/db/queries', () => ({}))
 vi.mock('@main/clipboard/clipboard-guard', () => ({}))
 vi.mock('@main/drain-renderer', () => ({}))
 
@@ -49,7 +49,9 @@ function invokeFromFrame(
 }
 
 describe('ipc handlers: sender frame check (issue #57)', () => {
-  let ipc: typeof import('@main/ipc-handlers')
+  let ipc: typeof import('@main/ipc-handlers') &
+    typeof import('@main/vault/lock') &
+    typeof import('@main/vault/session')
   let openExternal: ReturnType<typeof vi.fn>
 
   beforeEach(async () => {
@@ -57,7 +59,11 @@ describe('ipc handlers: sender frame check (issue #57)', () => {
     vi.resetModules()
     vi.clearAllMocks()
     openExternal = vi.mocked((await import('electron')).shell.openExternal)
-    ipc = await import('@main/ipc-handlers')
+    ipc = {
+      ...(await import('@main/ipc-handlers')),
+      ...(await import('@main/vault/lock')),
+      ...(await import('@main/vault/session'))
+    }
     ipc.registerIpcHandlers({ isDestroyed: () => false } as never, () => null)
   })
 

@@ -28,20 +28,21 @@ vi.mock('@main/vault/container', () => ({
   vaultFileStatus: vi.fn(() => 'usable')
 }))
 vi.mock('@main/vault/crypto', () => ({ KEY_FILE_MAX_BYTES: 0 }))
-vi.mock('@main/vault/vault', () => ({
+vi.mock('@main/vault/engine', () => ({
   isVaultOpen: vi.fn(() => true),
   getVaultPath: vi.fn(() => '/vaults/work.nvx'),
   closeVault: vi.fn(async () => ({ packFailed: false }))
 }))
-vi.mock('@main/db/queries', () => ({}))
+vi.mock('@main/vault/db/queries', () => ({}))
 vi.mock('@main/clipboard/clipboard-guard', () => ({
   clearClipboardIfOurs: vi.fn(async () => undefined)
 }))
 vi.mock('@main/drain-renderer', () => ({ drainRenderer: vi.fn(async () => undefined) }))
 
-const { registerIpcHandlers, stopAutoLockTimer } = await import('@main/ipc-handlers')
+const { registerIpcHandlers } = await import('@main/ipc-handlers')
+const { stopAutoLockTimer } = await import('@main/vault/lock')
 const { vaultFileStatus } = await import('@main/vault/container')
-const { closeVault } = await import('@main/vault/vault')
+const { closeVault } = await import('@main/vault/engine')
 const { promoteVaultToTop } = await import('@main/prefs/prefs')
 
 const event = { senderFrame: { url: pathToFileURL(rendererIndexPath).href } }

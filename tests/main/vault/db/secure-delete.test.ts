@@ -5,8 +5,8 @@ import { join } from 'path'
 import sqlcipher from '@journeyapps/sqlcipher'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
-import { runMigrations } from '@main/db/migrations'
-import { dbGet, dbRun } from '@main/db/queries'
+import { runMigrations } from '@main/vault/db/migrations'
+import { dbGet, dbRun } from '@main/vault/db/queries'
 
 // Deleted notes must not survive in the vault file whatever SQLCipher build is bundled, so each
 // connection starts with secure delete off, as a build without SQLITE_SECURE_DELETE would have

@@ -27,8 +27,8 @@ vi.mock('@main/prefs/prefs', () => ({ getPref: vi.fn(() => 0) }))
 vi.mock('@main/vault/backups', () => ({}))
 vi.mock('@main/vault/container', () => ({}))
 vi.mock('@main/vault/crypto', () => ({ KEY_FILE_MAX_BYTES: 0 }))
-vi.mock('@main/vault/vault', () => ({ isVaultOpen: vi.fn(() => false) }))
-vi.mock('@main/db/queries', () => ({}))
+vi.mock('@main/vault/engine', () => ({ isVaultOpen: vi.fn(() => false) }))
+vi.mock('@main/vault/db/queries', () => ({}))
 vi.mock('@main/clipboard/clipboard-guard', () => ({ writeClipboard: vi.fn(async () => undefined) }))
 vi.mock('@main/drain-renderer', () => ({}))
 
@@ -40,7 +40,9 @@ function write(...args: unknown[]): Promise<unknown> {
   return Promise.resolve(fn({ sender: {}, senderFrame }, ...args))
 }
 
-let ipc: typeof import('@main/ipc-handlers')
+let ipc: typeof import('@main/ipc-handlers') &
+  typeof import('@main/vault/lock') &
+  typeof import('@main/vault/session')
 let writeClipboard: ReturnType<typeof vi.fn>
 let isVaultOpen: ReturnType<typeof vi.fn>
 
@@ -48,10 +50,14 @@ beforeEach(async () => {
   handlers.clear()
   vi.resetModules()
   vi.clearAllMocks()
-  isVaultOpen = vi.mocked((await import('@main/vault/vault')).isVaultOpen)
+  isVaultOpen = vi.mocked((await import('@main/vault/engine')).isVaultOpen)
   isVaultOpen.mockReturnValue(true)
   writeClipboard = vi.mocked((await import('@main/clipboard/clipboard-guard')).writeClipboard)
-  ipc = await import('@main/ipc-handlers')
+  ipc = {
+    ...(await import('@main/ipc-handlers')),
+    ...(await import('@main/vault/lock')),
+    ...(await import('@main/vault/session'))
+  }
   ipc.registerIpcHandlers({ isDestroyed: () => false } as never, () => null)
 })
 

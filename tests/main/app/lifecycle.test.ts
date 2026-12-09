@@ -22,7 +22,7 @@ vi.mock('electron', async () => {
   }
 })
 
-vi.mock('@main/vault/vault', () => ({
+vi.mock('@main/vault/engine', () => ({
   closeVault: vi.fn().mockResolvedValue({ packFailed: false }),
   getVaultPath: vi.fn(() => null),
   isVaultOpen: vi.fn(() => false)
@@ -31,8 +31,8 @@ vi.mock('@main/vault/vault', () => ({
 // closeVaultDrained() forwards to the mocked closeVault() so the assertions
 // below keep counting real close attempts; draining itself is covered by
 // tests/main/app/drain-renderer.test.ts.
-vi.mock('@main/ipc-handlers', async () => {
-  const { closeVault } = await import('@main/vault/vault')
+vi.mock('@main/vault/lock', async () => {
+  const { closeVault } = await import('@main/vault/engine')
   return {
     stopAutoLockTimer: vi.fn(),
     closeVaultDrained: vi.fn(() => closeVault())
@@ -136,7 +136,7 @@ describe('lifecycle: before-quit / window-all-closed (issue #18)', () => {
     // vi.resetModules(), so its listeners must be cleared by hand before
     // each fresh import of index.ts re-registers its handlers.
     app.removeAllListeners()
-    const vaultMock = await import('@main/vault/vault')
+    const vaultMock = await import('@main/vault/engine')
     closeVault = vi.mocked(vaultMock.closeVault)
     await import('@main/index')
   })

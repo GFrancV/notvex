@@ -1,5 +1,5 @@
 import { fail, handle, ok } from '../ipc/core'
-import { isVaultOpen } from '../vault/vault'
+import { isVaultOpen } from '../vault/engine'
 import { writeClipboard } from './clipboard-guard'
 
 // Far above any real note; only bounds what an untrusted renderer can push onto the clipboard.

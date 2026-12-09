@@ -5,8 +5,10 @@ import { fakeWindow, flush, invoke, loadIpcModules } from './harness'
 // app:reload-window is the only way the app reloads its renderer: unlike a raw reload, it lets
 // the old page flush its autosaves and settles any parked gate before the page goes away.
 describe('app:reload-window', () => {
-  let ipc: typeof import('@main/ipc-handlers')
-  let vault: typeof import('@main/vault/vault')
+  let ipc: typeof import('@main/ipc-handlers') &
+    typeof import('@main/vault/lock') &
+    typeof import('@main/vault/session')
+  let vault: typeof import('@main/vault/engine')
   let fake: ReturnType<typeof fakeWindow>
   let order: string[]
 

@@ -4,7 +4,7 @@ import { join } from 'path'
 
 import { afterEach, describe, expect, it } from 'vitest'
 
-import { createNote } from '@main/db/queries'
+import { createNote } from '@main/vault/db/queries'
 import {
   closeVault,
   createVault,
@@ -16,7 +16,7 @@ import {
   rotateVaultCredentials,
   syncContainer,
   withVaultLock
-} from '@main/vault/vault'
+} from '@main/vault/engine'
 import { readNoteTitlesFromPackedContainer, forceNextDbRunToFail } from './helpers'
 
 describe('packContainer WAL checkpoint (issue #16 regression)', () => {

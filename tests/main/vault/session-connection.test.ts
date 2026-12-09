@@ -4,8 +4,8 @@ import { join } from 'path'
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
-import { dbGet } from '@main/db/queries'
-import { closeVault, createVault, getDb } from '@main/vault/vault'
+import { dbGet } from '@main/vault/db/queries'
+import { closeVault, createVault, getDb } from '@main/vault/engine'
 
 // The bundled build already defaults secure_delete on, so foreign_keys (off by default) is what
 // shows whether the connection a session writes through got the vault's setup at all.

@@ -4,7 +4,7 @@ import { join } from 'path'
 
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 
-import { listNotes, listTags } from '@main/db/queries'
+import { listNotes, listTags } from '@main/vault/db/queries'
 import { readContainer } from '@main/vault/container'
 import {
   closeVault,
@@ -12,7 +12,7 @@ import {
   getMasterKey,
   openVault,
   openVaultWithRecovery
-} from '@main/vault/vault'
+} from '@main/vault/engine'
 
 import { generateVault } from '../../../scripts/lib/demo-vault'
 

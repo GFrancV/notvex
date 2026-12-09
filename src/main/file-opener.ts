@@ -1,10 +1,10 @@
 import type { BrowserWindow } from 'electron'
 
-import { lockAndRecycle } from './ipc-handlers'
 import { setPendingVault } from './pending-vault'
 import { samePath } from './prefs/prefs'
 import { isValidNotvexFile } from './vault/container'
-import { getVaultPath, isVaultOpen } from './vault/vault'
+import { getVaultPath, isVaultOpen } from './vault/engine'
+import { lockAndRecycle } from './vault/lock'
 
 export function extractNvxArgv(argv: string[]): string | null {
   for (let i = 1; i < argv.length; i++) {

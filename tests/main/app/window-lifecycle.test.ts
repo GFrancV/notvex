@@ -33,19 +33,23 @@ vi.mock('electron', async () => {
 })
 
 vi.mock('@main/ipc-handlers', () => ({
+  registerIpcHandlers: vi.fn()
+}))
+vi.mock('@main/vault/session', () => ({
   cancelPendingConfirmations: vi.fn(),
-  closeVaultDrained: vi.fn(async () => undefined),
   isRecoveryConfirmPending: vi.fn(() => false),
+  markRendererReplaced: vi.fn()
+}))
+vi.mock('@main/vault/lock', () => ({
+  closeVaultDrained: vi.fn(async () => undefined),
   lockVaultAndNotify: vi.fn(async () => undefined),
-  markRendererReplaced: vi.fn(),
-  registerIpcHandlers: vi.fn(),
   takeRecycleMark: vi.fn(() => false)
 }))
 
 vi.mock('@main/log/error-log', () => ({ appendError: vi.fn() }))
 vi.mock('@main/prefs/prefs', () => ({ getPref: vi.fn(() => false) }))
 vi.mock('@main/updater/updater', () => ({ initAutoUpdater: vi.fn() }))
-vi.mock('@main/vault/vault', () => ({ isVaultOpen: vi.fn(() => false) }))
+vi.mock('@main/vault/engine', () => ({ isVaultOpen: vi.fn(() => false) }))
 
 const POWER_EVENTS = ['suspend', 'lock-screen', 'user-did-resign-active'] as const
 
@@ -69,7 +73,7 @@ describe('createWindow: powerMonitor listeners (issue #36)', () => {
   })
 
   it('settles any pending confirmation prompt when the window closes', async () => {
-    const { cancelPendingConfirmations } = await import('@main/ipc-handlers')
+    const { cancelPendingConfirmations } = await import('@main/vault/session')
     const win = createWindow(() => null)
 
     win.emit('closed')
@@ -78,7 +82,7 @@ describe('createWindow: powerMonitor listeners (issue #36)', () => {
   })
 
   it('locks through the reopened window, not the closed one, on every lock event', async () => {
-    const { lockVaultAndNotify } = await import('@main/ipc-handlers')
+    const { lockVaultAndNotify } = await import('@main/vault/lock')
     createWindow(() => null).emit('closed')
     const second = createWindow(() => null)
 
@@ -102,15 +106,15 @@ describe('createWindow: lock on minimize', () => {
     const electron = await import('electron')
     ;(electron.powerMonitor as unknown as EventEmitter).removeAllListeners()
     const { getPref } = await import('@main/prefs/prefs')
-    const { isVaultOpen } = await import('@main/vault/vault')
+    const { isVaultOpen } = await import('@main/vault/engine')
     vi.mocked(getPref).mockReturnValue(true)
     vi.mocked(isVaultOpen).mockReturnValue(true)
   })
 
   afterEach(async () => {
     const { getPref } = await import('@main/prefs/prefs')
-    const { isVaultOpen } = await import('@main/vault/vault')
-    const { isRecoveryConfirmPending } = await import('@main/ipc-handlers')
+    const { isVaultOpen } = await import('@main/vault/engine')
+    const { isRecoveryConfirmPending } = await import('@main/vault/session')
     vi.mocked(getPref).mockReturnValue(false)
     vi.mocked(isVaultOpen).mockReturnValue(false)
     vi.mocked(isRecoveryConfirmPending).mockReturnValue(false)
@@ -118,7 +122,7 @@ describe('createWindow: lock on minimize', () => {
 
   it('locks when minimized', async () => {
     const { createWindow } = await import('@main/window')
-    const { lockVaultAndNotify } = await import('@main/ipc-handlers')
+    const { lockVaultAndNotify } = await import('@main/vault/lock')
     const win = createWindow(() => null)
 
     win.emit('minimize')
@@ -129,7 +133,8 @@ describe('createWindow: lock on minimize', () => {
 
   it('waits while a new recovery key is on screen, but the lock screen still locks', async () => {
     const { createWindow } = await import('@main/window')
-    const { isRecoveryConfirmPending, lockVaultAndNotify } = await import('@main/ipc-handlers')
+    const { isRecoveryConfirmPending } = await import('@main/vault/session')
+    const { lockVaultAndNotify } = await import('@main/vault/lock')
     const electron = await import('electron')
     vi.mocked(isRecoveryConfirmPending).mockReturnValue(true)
     const win = createWindow(() => null)
@@ -212,8 +217,8 @@ describe('createWindow: renderer reload / crash (issue #51)', () => {
   })
 
   it('settles the pending prompt and closes the vault when the renderer crashes', async () => {
-    const { cancelPendingConfirmations, closeVaultDrained, markRendererReplaced } =
-      await import('@main/ipc-handlers')
+    const { cancelPendingConfirmations, markRendererReplaced } = await import('@main/vault/session')
+    const { closeVaultDrained } = await import('@main/vault/lock')
     const win = createWindow(() => null)
 
     win.webContents.emit('render-process-gone', {}, { reason: 'crashed', exitCode: 1 })
@@ -224,8 +229,8 @@ describe('createWindow: renderer reload / crash (issue #51)', () => {
   })
 
   it('settles the pending prompt and closes the vault once a reload commits', async () => {
-    const { cancelPendingConfirmations, closeVaultDrained, markRendererReplaced } =
-      await import('@main/ipc-handlers')
+    const { cancelPendingConfirmations, markRendererReplaced } = await import('@main/vault/session')
+    const { closeVaultDrained } = await import('@main/vault/lock')
     const win = createWindow(() => null)
 
     win.webContents.emit('did-navigate')
@@ -239,8 +244,8 @@ describe('createWindow: renderer reload / crash (issue #51)', () => {
   // (e.g. a plain external <a href>), so the old page may well survive it —
   // closing the vault there would drop unsaved edits under a live UI.
   it('leaves the vault alone when a navigation only starts', async () => {
-    const { cancelPendingConfirmations, closeVaultDrained, markRendererReplaced } =
-      await import('@main/ipc-handlers')
+    const { cancelPendingConfirmations, markRendererReplaced } = await import('@main/vault/session')
+    const { closeVaultDrained } = await import('@main/vault/lock')
     const win = createWindow(() => null)
 
     win.webContents.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false })
@@ -280,7 +285,7 @@ describe('createWindow: renderer crash recovery', () => {
   })
 
   it('reloads only once the vault has closed', async () => {
-    const { closeVaultDrained } = await import('@main/ipc-handlers')
+    const { closeVaultDrained } = await import('@main/vault/lock')
     let finishClose = (): void => {}
     vi.mocked(closeVaultDrained).mockImplementationOnce(
       () => new Promise((resolve) => (finishClose = () => resolve({ packFailed: false })))
@@ -330,7 +335,8 @@ describe('createWindow: renderer crash recovery', () => {
 
   it('reloads after a kill from a lock without logging it or using up the guard', async () => {
     const { appendError } = await import('@main/log/error-log')
-    const { cancelPendingConfirmations, takeRecycleMark } = await import('@main/ipc-handlers')
+    const { cancelPendingConfirmations } = await import('@main/vault/session')
+    const { takeRecycleMark } = await import('@main/vault/lock')
     const win = createWindow(() => null)
 
     vi.mocked(takeRecycleMark).mockReturnValueOnce(true)
@@ -349,7 +355,7 @@ describe('createWindow: renderer crash recovery', () => {
   })
 
   it('does not reload a window destroyed before a kill from a lock', async () => {
-    const { takeRecycleMark } = await import('@main/ipc-handlers')
+    const { takeRecycleMark } = await import('@main/vault/lock')
     const { appendError } = await import('@main/log/error-log')
     const win = createWindow(() => null)
     vi.mocked(win.isDestroyed).mockReturnValue(true)
@@ -433,18 +439,18 @@ describe('createWindow: close while locking', () => {
 
   beforeEach(async () => {
     vi.clearAllMocks()
-    const { isVaultOpen } = await import('@main/vault/vault')
+    const { isVaultOpen } = await import('@main/vault/engine')
     vi.mocked(isVaultOpen).mockReturnValue(true)
     ;({ createWindow } = await import('@main/window'))
   })
 
   afterEach(async () => {
-    const { isVaultOpen } = await import('@main/vault/vault')
+    const { isVaultOpen } = await import('@main/vault/engine')
     vi.mocked(isVaultOpen).mockReturnValue(false)
   })
 
   it('ignores a second close while the vault is locking', async () => {
-    const { closeVaultDrained } = await import('@main/ipc-handlers')
+    const { closeVaultDrained } = await import('@main/vault/lock')
     vi.mocked(closeVaultDrained).mockImplementationOnce(() => new Promise(() => undefined))
     const win = createWindow(() => null)
     const first = { preventDefault: vi.fn() }

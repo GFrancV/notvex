@@ -3,7 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fakeWindow, flush, handlers, invoke } from './harness'
 
 describe('confirmation gates: cancelPendingConfirmations (issue #36)', () => {
-  let ipc: typeof import('@main/ipc-handlers')
+  let ipc: typeof import('@main/ipc-handlers') &
+    typeof import('@main/vault/lock') &
+    typeof import('@main/vault/session')
   let container: typeof import('@main/vault/container')
   let sent: string[]
 
@@ -13,7 +15,11 @@ describe('confirmation gates: cancelPendingConfirmations (issue #36)', () => {
     vi.clearAllMocks()
     container = await import('@main/vault/container')
     vi.mocked(container.shouldWarnOpeningInDevBuild).mockReturnValue(false)
-    ipc = await import('@main/ipc-handlers')
+    ipc = {
+      ...(await import('@main/ipc-handlers')),
+      ...(await import('@main/vault/lock')),
+      ...(await import('@main/vault/session'))
+    }
     const fake = fakeWindow()
     sent = fake.sent
     ipc.registerIpcHandlers(fake.win, () => null)

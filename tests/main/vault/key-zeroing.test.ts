@@ -13,7 +13,7 @@ import {
   createVault,
   removeKeyFile,
   rotateVaultCredentials
-} from '@main/vault/vault'
+} from '@main/vault/engine'
 import {
   forceNextDbRunToFail,
   expectNewRawKeyZeroed,

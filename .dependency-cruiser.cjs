@@ -4,13 +4,12 @@ module.exports = {
     {
       name: 'renderer-no-vault-crypto',
       comment:
-        'The master key and decrypted data live only in main. The renderer reaches crypto and the database through IPC (main handlers -> vault/db modules), never by importing them.',
+        'The master key and decrypted data live only in main. The renderer reaches crypto and the database through IPC (main handlers -> vault modules), never by importing them.',
       severity: 'error',
       from: { path: '^src/renderer' },
       to: {
         path: [
           '^src/main/vault',
-          '^src/main/db',
           'node_modules/@journeyapps/sqlcipher',
           'node_modules/libsodium-wrappers-sumo'
         ]
@@ -39,7 +38,15 @@ module.exports = {
     {
       name: 'features-no-vault-session',
       comment:
-        'ipc-handlers.ts holds the vault session state. Modules in a src/main folder get what they need from it as parameters, so none of them can read or change that state directly.',
+        "vault/session.ts, vault/lock.ts and vault/ipc.ts hold the state of a vault being opened or open. Other src/main folders get what they need from it as parameters, so none of them can read or change that state directly; main's top-level modules start the app and wire it, so they may.",
+      severity: 'error',
+      from: { path: '^src/main/[^/]+/', pathNot: '^src/main/vault/' },
+      to: { path: '^src/main/vault/(session|lock|ipc)\\.ts$' }
+    },
+    {
+      name: 'no-folder-imports-ipc-loader',
+      comment:
+        'ipc-handlers.ts registers every handler and hands each new window to the vault. Only the window setup calls it; from a src/main folder, vault/ included, it could swap the window the vault reports to and restart the auto-lock.',
       severity: 'error',
       from: { path: '^src/main/[^/]+/' },
       to: { path: '^src/main/ipc-handlers\\.ts$' }

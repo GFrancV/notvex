@@ -5,7 +5,7 @@ import { join } from 'path'
 import sqlcipher from '@journeyapps/sqlcipher'
 import { afterEach, describe, expect, it } from 'vitest'
 
-import { dbRun } from '@main/db/queries'
+import { dbRun } from '@main/vault/db/queries'
 import {
   closeVault,
   createVault,
@@ -13,7 +13,7 @@ import {
   isVaultOpen,
   openVault,
   openVaultWithRecovery
-} from '@main/vault/vault'
+} from '@main/vault/engine'
 
 describe('openVault / openVaultWithRecovery cleanup (issues #17, #58)', () => {
   let vaultDir: string | undefined
@@ -61,7 +61,7 @@ describe('openVault / openVaultWithRecovery cleanup (issues #17, #58)', () => {
     await closeVault() // repacks the container, persisting the deletion
 
     // On Linux/macOS unlink succeeds on an open file, so the temp-file check can't prove the close.
-    // Database.prototype.close is non-configurable (vi.spyOn can't wrap it), but vault.ts reads
+    // Database.prototype.close is non-configurable (vi.spyOn can't wrap it), but engine.ts reads
     // sqlcipher.Database on every call, so a swapped-in subclass can track each connection.
     const RealDatabase = sqlcipher.Database
     const connections: { path: string; closed: boolean }[] = []

@@ -30,17 +30,21 @@ vi.mock('electron', async () => {
 })
 
 vi.mock('@main/ipc-handlers', () => ({
-  cancelPendingConfirmations: vi.fn(),
-  closeVaultDrained: vi.fn(async () => undefined),
-  isRecoveryConfirmPending: vi.fn(() => false),
-  lockVaultAndNotify: vi.fn(async () => undefined),
-  markRendererReplaced: vi.fn(),
   registerIpcHandlers: vi.fn()
+}))
+vi.mock('@main/vault/session', () => ({
+  cancelPendingConfirmations: vi.fn(),
+  isRecoveryConfirmPending: vi.fn(() => false),
+  markRendererReplaced: vi.fn()
+}))
+vi.mock('@main/vault/lock', () => ({
+  closeVaultDrained: vi.fn(async () => undefined),
+  lockVaultAndNotify: vi.fn(async () => undefined)
 }))
 vi.mock('@main/log/error-log', () => ({ appendError: vi.fn() }))
 vi.mock('@main/prefs/prefs', () => ({ getPref: vi.fn(() => false) }))
 vi.mock('@main/updater/updater', () => ({ initAutoUpdater: vi.fn() }))
-vi.mock('@main/vault/vault', () => ({ isVaultOpen: vi.fn(() => false) }))
+vi.mock('@main/vault/engine', () => ({ isVaultOpen: vi.fn(() => false) }))
 
 const realPlatform = Object.getOwnPropertyDescriptor(process, 'platform')!
 

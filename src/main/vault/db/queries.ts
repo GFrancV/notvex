@@ -3,8 +3,8 @@ import { basename } from 'node:path'
 import type sqlite3 from '@journeyapps/sqlcipher'
 import { type ImportResult, type NoteCounts, PRESET_COLORS, TAG_NAME_MAX } from '@shared/types'
 
-import type { MarkdownNote } from '../notes/markdown-io'
-import { decryptField, encryptField } from '../vault/crypto'
+import type { MarkdownNote } from '../../notes/markdown-io'
+import { decryptField, encryptField } from '../crypto'
 
 // ─── Promise wrappers ───────────────────────────────────────────────────────
 

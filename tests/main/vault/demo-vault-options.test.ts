@@ -12,7 +12,7 @@ import { join } from 'path'
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { createTag, listNotes, listTags } from '@main/db/queries'
+import { createTag, listNotes, listTags } from '@main/vault/db/queries'
 import { readContainer } from '@main/vault/container'
 import {
   closeVault,
@@ -20,14 +20,14 @@ import {
   getKdfLevelFromOpenVault,
   getMasterKey,
   openVault
-} from '@main/vault/vault'
+} from '@main/vault/engine'
 
 import { generateFromArgs } from '../../../scripts/lib/demo-vault'
 
 const DEMO_PASSWORD = 'NotvexDemo2026!'
 
-vi.mock('@main/db/queries', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@main/db/queries')>()
+vi.mock('@main/vault/db/queries', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@main/vault/db/queries')>()
   return { ...actual, createTag: vi.fn(actual.createTag) }
 })
 

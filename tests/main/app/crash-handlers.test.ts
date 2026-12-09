@@ -15,7 +15,7 @@ vi.mock('electron', async () => {
   return { app }
 })
 
-vi.mock('@main/vault/vault', () => ({
+vi.mock('@main/vault/engine', () => ({
   closeVault: vi.fn(() => {
     calls.push('closeVault')
     return Promise.resolve({ packFailed: false })
@@ -56,7 +56,7 @@ async function install(): Promise<{
   installCrashHandlers()
   const { app } = await import('electron')
   const { appendError } = await import('@main/log/error-log')
-  const { closeVault } = await import('@main/vault/vault')
+  const { closeVault } = await import('@main/vault/engine')
   return {
     app: app as unknown as EventEmitter & { exit: ReturnType<typeof vi.fn> },
     appendError: vi.mocked(appendError),
