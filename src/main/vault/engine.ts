@@ -83,7 +83,7 @@ let currentLockPath: string | null = null
 
 // Exclusive per-vault lock via a sidecar .lock holding our PID. A lock whose PID is dead,
 // or whose file is unreadable, is stale and taken over.
-function acquireLock(vaultPath: string): void {
+function acquireLock(vaultPath: string, action: 'create' | 'open'): void {
   const lockPath = vaultPath + '.lock'
 
   if (existsSync(lockPath)) {
@@ -115,7 +115,11 @@ function acquireLock(vaultPath: string): void {
     }
   }
 
-  writeFileSync(lockPath, JSON.stringify({ pid: process.pid, openedAt: Date.now() }))
+  try {
+    writeFileSync(lockPath, JSON.stringify({ pid: process.pid, openedAt: Date.now() }))
+  } catch {
+    throw new Error(`Couldn't ${action} the vault: its folder can't be written to`)
+  }
   currentLockPath = lockPath
 }
 
@@ -337,7 +341,7 @@ export async function createVault(
   }
 
   // Claimed before the derivation, so another process creating or opening this path fails fast
-  acquireLock(filePath)
+  acquireLock(filePath, 'create')
 
   const salt = Buffer.from(generateSalt())
   const kdfInput: KdfInputV1 = { version: 1, salt, kdfTier: tier }
@@ -447,7 +451,7 @@ export async function openVault(
   const fileBytes = preReadBytes ?? readFileSync(filePath)
   const metadata = readContainer(fileBytes) // throws NOT_NOTVEX_FILE / VERSION_TOO_NEW
 
-  acquireLock(filePath)
+  acquireLock(filePath, 'open')
 
   let tmp: string | null = null
   let auth: Awaited<ReturnType<typeof authenticateVaultKey>> | null = null
@@ -522,7 +526,7 @@ export async function openVaultWithRecovery(
   const metadata = readContainer(fileBytes)
 
   cleanupOrphanedTempFiles(filePath)
-  acquireLock(filePath)
+  acquireLock(filePath, 'open')
 
   // The wrap key also binds the key file when one is configured (deriveRecoveryWrapKey()); a
   // wrong mnemonic or key file fails the AEAD tag and returns null.
