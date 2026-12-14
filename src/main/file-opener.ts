@@ -5,6 +5,7 @@ import { samePath } from './prefs/prefs'
 import { isValidNotvexFile } from './vault/container'
 import { getVaultPath, isVaultOpen } from './vault/engine'
 import { lockAndRecycle } from './vault/lock'
+import { sessionState, unlockingPath } from './vault/session'
 
 export function extractNvxArgv(argv: string[]): string | null {
   for (let i = 1; i < argv.length; i++) {
@@ -32,9 +33,9 @@ export async function resolveOpenFilePath(
 ): Promise<void> {
   if (!isValidNotvexFile(filePath)) return
 
-  // Same vault already unlocked → just focus the window
-  const currentPath = getVaultPath()
-  if (isVaultOpen() && currentPath !== null && samePath(currentPath, filePath)) {
+  // Same vault already unlocked, or being unlocked → just focus the window
+  const currentPath = unlockingPath() ?? (isVaultOpen() ? getVaultPath() : null)
+  if (currentPath !== null && samePath(currentPath, filePath)) {
     if (win) {
       if (win.isMinimized()) win.restore()
       win.focus()
@@ -42,10 +43,14 @@ export async function resolveOpenFilePath(
     return
   }
 
+  // An unlock in progress decides which vault opens: this file cannot take over its screen, nor
+  // close what it has just opened
+  const unlocking = sessionState() === 'unlocking'
+
   // A different vault is open → close it first, draining any pending autosave. The fresh
   // renderer reads the file from the pending slot; the old one only hears of it when it
   // survived the close (a failed pack keeps it for its toast).
-  if (isVaultOpen()) {
+  if (isVaultOpen() && !unlocking) {
     const { recycled } = await lockAndRecycle(win, { next: { path: filePath, mode: 'open' } })
     if (recycled) return
   }
@@ -56,7 +61,7 @@ export async function resolveOpenFilePath(
   if (win) {
     if (win.isMinimized()) win.restore()
     win.focus()
-    win.webContents.send('vault:open-file', filePath)
+    win.webContents.send(unlocking ? 'vault:open-file-refused' : 'vault:open-file', filePath)
   } else {
     setPendingVault({ path: filePath, mode: 'open' })
   }

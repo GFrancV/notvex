@@ -234,6 +234,13 @@ const api: NotvexAPI = {
     return (): void => {
       ipcRenderer.off('vault:open-file', listener)
     }
+  },
+  onOpenFileRefused: (callback) => {
+    const listener = (_e: unknown, filePath: string): void => callback(filePath)
+    ipcRenderer.on('vault:open-file-refused', listener)
+    return (): void => {
+      ipcRenderer.off('vault:open-file-refused', listener)
+    }
   }
 }
 

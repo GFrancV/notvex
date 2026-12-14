@@ -12,7 +12,7 @@ import { TooltipProvider } from '@/components/ui/tooltip'
 import { Spinner } from '@/components/ui/spinner'
 import { useClipboardGuard } from '@/hooks/use-clipboard-guard'
 import { notvex } from '@/lib/ipc'
-import { TOOLTIP_DELAY } from '@/lib/utils'
+import { TOOLTIP_DELAY, vaultName } from '@/lib/utils'
 import { usePrefsStore } from '@/store/prefs.store'
 import { useVaultStore } from '@/store/vault.store'
 import { Main } from '@/views/main'
@@ -84,6 +84,12 @@ export default function App(): ReactNode {
       setPendingOpenVaultPath(filePath)
     })
   }, [clearSession, setPendingOpenVaultPath])
+
+  useEffect(() => {
+    return notvex.onOpenFileRefused((filePath) => {
+      toast.error(`Couldn't open ${vaultName(filePath)}: another vault is being unlocked`)
+    })
+  }, [])
 
   // Lives here, not in Main: an unlocked session can also be showing PostRecoveryReset
   useEffect(() => notvex.onAutoLocked(clearSession), [clearSession])
