@@ -27,11 +27,12 @@ export function fail(error: unknown): IpcResult<never> {
 
 /**
  * Every handler registers through this so a call from any frame other than the app's own page
- * is refused before it runs. ipcMain.handle has no middleware, and a guard line per handler is
- * easy to forget on a new channel.
+ * is refused before it runs, and whatever the handler throws or rejects with becomes a failed
+ * reply. ipcMain.handle has no middleware, and a guard line or a catch per handler is easy to
+ * forget on a new channel.
  *
  * @returns nothing; an untrusted caller gets `{ success: false, error: 'Untrusted sender' }` and
- * `fn` never runs.
+ * `fn` never runs, and an exception from `fn` reaches the renderer as `fail(e)`.
  * @example
  * handle('prefs:get', () => ok(getPrefs()))
  */
@@ -39,22 +40,23 @@ export function handle(
   channel: string,
   fn: (event: IpcMainInvokeEvent, ...args: never[]) => unknown
 ): void {
-  ipcMain.handle(channel, (event, ...args: unknown[]) =>
-    isTrustedFrame(event) ? fn(event, ...(args as never[])) : fail('Untrusted sender')
-  )
+  ipcMain.handle(channel, async (event, ...args: unknown[]) => {
+    if (!isTrustedFrame(event)) return fail('Untrusted sender')
+    try {
+      return await fn(event, ...(args as never[]))
+    } catch (e) {
+      return fail(e)
+    }
+  })
 }
 
 /**
- * Throws instead of returning, so a handler's own `catch` turns it into the reply.
+ * Throws instead of returning, so handle() turns it into the reply.
  *
  * @example
  * handle('tags:list', async () => {
- *   try {
- *     requireVault()
- *     return ok(await withVaultLock(() => listTags(getDb())))
- *   } catch (e) {
- *     return fail(e) // locked: { success: false, error: 'Vault is locked' }
- *   }
+ *   requireVault() // locked: { success: false, error: 'Vault is locked' }
+ *   return ok(await withVaultLock(() => listTags(getDb())))
  * })
  */
 export function requireVault(): void {

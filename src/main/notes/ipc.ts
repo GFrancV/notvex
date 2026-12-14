@@ -104,110 +104,70 @@ export function registerNotesHandlers({
   touchActivity: () => void
 }): void {
   handle('notes:create', async (_e, input: CreateNoteInput) => {
-    try {
-      requireVault()
-      touchActivity()
-      return ok(await withVaultLock(() => createNote(getDb(), input, getMasterKey())))
-    } catch (e) {
-      return fail(e)
-    }
+    requireVault()
+    touchActivity()
+    return ok(await withVaultLock(() => createNote(getDb(), input, getMasterKey())))
   })
 
   handle('notes:get', async (_e, id: string) => {
-    try {
-      requireVault()
-      touchActivity()
-      return ok(await withVaultLock(() => getNote(getDb(), id, getMasterKey())))
-    } catch (e) {
-      return fail(e)
-    }
+    requireVault()
+    touchActivity()
+    return ok(await withVaultLock(() => getNote(getDb(), id, getMasterKey())))
   })
 
   handle('notes:list', async (_e, filter: NoteFilter = {}) => {
-    try {
-      requireVault()
-      touchActivity()
-      return ok(await withVaultLock(() => listNotes(getDb(), getMasterKey(), filter)))
-    } catch (e) {
-      return fail(e)
-    }
+    requireVault()
+    touchActivity()
+    return ok(await withVaultLock(() => listNotes(getDb(), getMasterKey(), filter)))
   })
 
   handle('notes:update', async (_e, id: string, patch: NotePatch) => {
-    try {
-      requireVault()
-      touchActivity()
-      await withVaultLock(() => updateNote(getDb(), id, patch, getMasterKey()))
-      return ok(null)
-    } catch (e) {
-      return fail(e)
-    }
+    requireVault()
+    touchActivity()
+    await withVaultLock(() => updateNote(getDb(), id, patch, getMasterKey()))
+    return ok(null)
   })
 
   // Takes only the id: the content is read and re-encrypted here, never round-tripped
   // through the renderer.
   handle('notes:duplicate', async (_e, id: string) => {
-    try {
-      requireVault()
-      touchActivity()
-      return ok(await withVaultLock(() => duplicateNote(getDb(), id, getMasterKey())))
-    } catch (e) {
-      return fail(e)
-    }
+    requireVault()
+    touchActivity()
+    return ok(await withVaultLock(() => duplicateNote(getDb(), id, getMasterKey())))
   })
 
   handle('notes:trash', async (_e, id: string) => {
-    try {
-      requireVault()
-      touchActivity()
-      await withVaultLock(() => trashNote(getDb(), id))
-      return ok(null)
-    } catch (e) {
-      return fail(e)
-    }
+    requireVault()
+    touchActivity()
+    await withVaultLock(() => trashNote(getDb(), id))
+    return ok(null)
   })
 
   handle('notes:restore', async (_e, id: string) => {
-    try {
-      requireVault()
-      touchActivity()
-      await withVaultLock(() => restoreNote(getDb(), id))
-      return ok(null)
-    } catch (e) {
-      return fail(e)
-    }
+    requireVault()
+    touchActivity()
+    await withVaultLock(() => restoreNote(getDb(), id))
+    return ok(null)
   })
 
   handle('notes:delete', async (_e, id: string) => {
-    try {
-      requireVault()
-      touchActivity()
-      await withVaultLock(() => deleteNote(getDb(), id))
-      return ok(null)
-    } catch (e) {
-      return fail(e)
-    }
+    requireVault()
+    touchActivity()
+    await withVaultLock(() => deleteNote(getDb(), id))
+    return ok(null)
   })
 
   handle('notes:empty-trash', async () => {
-    try {
-      requireVault()
-      touchActivity()
-      await withVaultLock(() => emptyTrash(getDb()))
-      return ok(null)
-    } catch (e) {
-      return fail(e)
-    }
+    requireVault()
+    touchActivity()
+    await withVaultLock(() => emptyTrash(getDb()))
+    return ok(null)
   })
 
   handle('notes:counts', async () => {
-    try {
-      requireVault()
-      touchActivity()
-      return ok(await withVaultLock(() => getNoteCounts(getDb())))
-    } catch (e) {
-      return fail(e)
-    }
+    requireVault()
+    touchActivity()
+    return ok(await withVaultLock(() => getNoteCounts(getDb())))
   })
 
   // ── Markdown export / import ────────────────────────────────────────────────
@@ -215,115 +175,103 @@ export function registerNotesHandlers({
   // written here and never crosses IPC.
 
   handle('notes:export', async (_e, noteId: string) => {
+    requireVault()
+    touchActivity()
+    // Only the title before the dialog: the content isn't decrypted while it waits on the user.
+    const title = await withVaultLock(() => getNoteTitle(getDb(), noteId, getMasterKey()))
+    if (title === null) return fail('Note not found')
+
+    // Outside the vault lock: an open dialog must not hold up the periodic sync or a lock.
+    const { canceled, filePath } = await dialog.showSaveDialog(requireWin(), {
+      title: 'Export note',
+      // The native dialog shows the name in plain text, beyond the renderer's masking.
+      defaultPath: dialogDefaultPath(
+        getPref('privacyMode') ? 'note.md' : `${toSafeFilename(title)}.md`
+      ),
+      filters: [{ name: 'Markdown', extensions: ['md'] }]
+    })
+    if (canceled || !filePath) return ok(null)
+    rememberDialogDir(filePath)
+    // A lock while the dialog was open means the user may have walked away: don't write.
+    requireVault()
+    // Re-read from whatever vault is open now; another one may have been unlocked meanwhile.
+    const note = await withVaultLock(() => getNote(getDb(), noteId, getMasterKey()))
+    if (!note) return fail('Note not found')
+
+    const bytes = toMarkdownBytes(note)
     try {
-      requireVault()
-      touchActivity()
-      // Only the title before the dialog: the content isn't decrypted while it waits on the user.
-      const title = await withVaultLock(() => getNoteTitle(getDb(), noteId, getMasterKey()))
-      if (title === null) return fail('Note not found')
-
-      // Outside the vault lock: an open dialog must not hold up the periodic sync or a lock.
-      const { canceled, filePath } = await dialog.showSaveDialog(requireWin(), {
-        title: 'Export note',
-        // The native dialog shows the name in plain text, beyond the renderer's masking.
-        defaultPath: dialogDefaultPath(
-          getPref('privacyMode') ? 'note.md' : `${toSafeFilename(title)}.md`
-        ),
-        filters: [{ name: 'Markdown', extensions: ['md'] }]
-      })
-      if (canceled || !filePath) return ok(null)
-      rememberDialogDir(filePath)
-      // A lock while the dialog was open means the user may have walked away: don't write.
-      requireVault()
-      // Re-read from whatever vault is open now; another one may have been unlocked meanwhile.
-      const note = await withVaultLock(() => getNote(getDb(), noteId, getMasterKey()))
-      if (!note) return fail('Note not found')
-
-      const bytes = toMarkdownBytes(note)
-      try {
-        writeFileSync(filePath, bytes, { mode: EXPORT_MODE })
-      } catch (e) {
-        logError('notes:export: write failed:', e)
-        return fail("Couldn't write the exported file")
-      } finally {
-        memzero(bytes)
-      }
-      return ok(true)
+      writeFileSync(filePath, bytes, { mode: EXPORT_MODE })
     } catch (e) {
-      return fail(e)
+      logError('notes:export: write failed:', e)
+      return fail("Couldn't write the exported file")
+    } finally {
+      memzero(bytes)
     }
+    return ok(true)
   })
 
   handle('notes:export-all', async () => {
-    try {
-      requireVault()
-      touchActivity()
-      // The folder is picked before any note is decrypted, so no plaintext waits on the user.
-      const { canceled, filePaths } = await dialog.showOpenDialog(requireWin(), {
-        title: 'Export all notes',
-        defaultPath: dialogDefaultPath(),
-        properties: ['openDirectory', 'createDirectory'],
-        buttonLabel: 'Export here'
-      })
-      const dir = filePaths[0]
-      if (canceled || !dir) return ok(null)
-      rememberDialogDir(dir)
-      requireVault()
+    requireVault()
+    touchActivity()
+    // The folder is picked before any note is decrypted, so no plaintext waits on the user.
+    const { canceled, filePaths } = await dialog.showOpenDialog(requireWin(), {
+      title: 'Export all notes',
+      defaultPath: dialogDefaultPath(),
+      properties: ['openDirectory', 'createDirectory'],
+      buttonLabel: 'Export here'
+    })
+    const dir = filePaths[0]
+    if (canceled || !dir) return ok(null)
+    rememberDialogDir(dir)
+    requireVault()
 
-      // One note decrypted at a time. Exporting holds the vault lock, but it's a one-off action
-      // the user is waiting on.
-      return await withVaultLock(async () => {
-        const ids = (await listNotes(getDb(), getMasterKey(), { trashed: false })).map((n) => n.id)
-        const used = new Set<string>()
-        let written = 0
-        for (const id of ids) {
-          const note = await getNote(getDb(), id, getMasterKey())
-          if (!note) continue
-          const bytes = toMarkdownBytes(note)
-          try {
-            writeNewFile(dir, toSafeFilename(note.title), used, bytes)
-          } catch (e) {
-            logError('notes:export-all: write failed:', e)
-            return fail(
-              `Export stopped after ${written} of ${ids.length} notes: a file couldn't be written`
-            )
-          } finally {
-            memzero(bytes)
-          }
-          written++
+    // One note decrypted at a time. Exporting holds the vault lock, but it's a one-off action
+    // the user is waiting on.
+    return await withVaultLock(async () => {
+      const ids = (await listNotes(getDb(), getMasterKey(), { trashed: false })).map((n) => n.id)
+      const used = new Set<string>()
+      let written = 0
+      for (const id of ids) {
+        const note = await getNote(getDb(), id, getMasterKey())
+        if (!note) continue
+        const bytes = toMarkdownBytes(note)
+        try {
+          writeNewFile(dir, toSafeFilename(note.title), used, bytes)
+        } catch (e) {
+          logError('notes:export-all: write failed:', e)
+          return fail(
+            `Export stopped after ${written} of ${ids.length} notes: a file couldn't be written`
+          )
+        } finally {
+          memzero(bytes)
         }
-        return ok(written)
-      })
-    } catch (e) {
-      return fail(e)
-    }
+        written++
+      }
+      return ok(written)
+    })
   })
 
   handle('notes:import', async () => {
-    try {
-      requireVault()
-      touchActivity()
-      const { canceled, filePaths } = await dialog.showOpenDialog(requireWin(), {
-        title: 'Import Markdown',
-        defaultPath: dialogDefaultPath(),
-        properties: ['openFile', 'multiSelections'],
-        filters: [{ name: 'Markdown', extensions: ['md', 'markdown', 'txt'] }]
-      })
-      if (canceled || filePaths.length === 0) return ok(null)
-      rememberDialogDir(filePaths[0])
-      if (filePaths.length > IMPORT_MAX_FILES) {
-        return fail(`Select at most ${IMPORT_MAX_FILES} files per import`)
-      }
-      requireVault()
-
-      // importNotes reads each file inside its transaction, so this holds the vault lock for the
-      // whole import; it's a one-off action the user is waiting on.
-      const result = await withVaultLock(() =>
-        importNotes(getDb(), filePaths, getMasterKey(), readImportFile)
-      )
-      return ok(result)
-    } catch (e) {
-      return fail(e)
+    requireVault()
+    touchActivity()
+    const { canceled, filePaths } = await dialog.showOpenDialog(requireWin(), {
+      title: 'Import Markdown',
+      defaultPath: dialogDefaultPath(),
+      properties: ['openFile', 'multiSelections'],
+      filters: [{ name: 'Markdown', extensions: ['md', 'markdown', 'txt'] }]
+    })
+    if (canceled || filePaths.length === 0) return ok(null)
+    rememberDialogDir(filePaths[0])
+    if (filePaths.length > IMPORT_MAX_FILES) {
+      return fail(`Select at most ${IMPORT_MAX_FILES} files per import`)
     }
+    requireVault()
+
+    // importNotes reads each file inside its transaction, so this holds the vault lock for the
+    // whole import; it's a one-off action the user is waiting on.
+    const result = await withVaultLock(() =>
+      importNotes(getDb(), filePaths, getMasterKey(), readImportFile)
+    )
+    return ok(result)
   })
 }
