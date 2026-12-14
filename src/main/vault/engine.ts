@@ -513,7 +513,6 @@ export async function openVault(
 export async function openVaultWithRecovery(
   filePath: string,
   mnemonic: string,
-  keyFileContents?: Uint8Array,
   onSchemaMigrationNeeded?: SchemaMigrationGate
 ): Promise<VaultVersion | null> {
   await initSodium()
@@ -527,10 +526,9 @@ export async function openVaultWithRecovery(
   cleanupOrphanedTempFiles(filePath)
   acquireLock(filePath, 'open')
 
-  // The wrap key also binds the key file when one is configured (deriveRecoveryWrapKey()); a
-  // wrong mnemonic or key file fails the AEAD tag and returns null.
+  // A wrong mnemonic fails the AEAD tag and returns null.
   const mnemonicKey = mnemonicToMasterKey(mnemonic)
-  const wrapKey = deriveRecoveryWrapKey(mnemonicKey, keyFileContents)
+  const wrapKey = deriveRecoveryWrapKey(mnemonicKey, undefined)
   memzero(mnemonicKey)
 
   // RecoveryBlob layout: [24B nonce][ciphertext]

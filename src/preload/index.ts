@@ -44,8 +44,7 @@ const api: NotvexAPI = {
       ipcRenderer.invoke('vault:change-kdf-level', kdfLevelId, pw, keyFileContents),
     open: (filePath, pw, keyFileContents) =>
       ipcRenderer.invoke('vault:open', filePath, pw, keyFileContents),
-    openWithRecovery: (filePath, m, keyFileContents) =>
-      ipcRenderer.invoke('vault:open-with-recovery', filePath, m, keyFileContents),
+    openWithRecovery: (filePath, m) => ipcRenderer.invoke('vault:open-with-recovery', filePath, m),
     changePassword: (cur, next, keyFileContents) =>
       ipcRenderer.invoke('vault:change-password', cur, next, keyFileContents),
     rotateCredentials: (pw) => ipcRenderer.invoke('vault:rotate-credentials', pw),

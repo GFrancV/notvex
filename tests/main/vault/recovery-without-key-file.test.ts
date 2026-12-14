@@ -11,10 +11,12 @@ import {
   configureKeyFile,
   createVault,
   getHasKeyFileFromOpenVault,
+  isVaultOpen,
   openVault,
   openVaultWithRecovery,
   rotateVaultCredentials
 } from '@main/vault/engine'
+import { generateMnemonic } from '@main/vault/recovery'
 
 const PASSWORD = 'correct horse battery staple'
 const NEW_PASSWORD = 'a different correct horse battery staple'
@@ -73,5 +75,17 @@ describe('recovery words on a vault with a key file', () => {
     expect(getHasKeyFileFromOpenVault()).toBe(false)
     await closeVault()
     expect(await openVaultWithRecovery(vaultPath, newMnemonic)).not.toBeNull()
+  }, 60_000)
+
+  it("other valid recovery words don't open a key-file vault", async () => {
+    const vaultPath = newVaultPath()
+    await createVault(vaultPath, PASSWORD, false, LIGHT_TIER)
+    await configureKeyFile(PASSWORD, randomBytes(32))
+    await closeVault()
+
+    const opened = await openVaultWithRecovery(vaultPath, generateMnemonic())
+
+    expect(opened).toBeNull()
+    expect(isVaultOpen()).toBe(false)
   }, 60_000)
 })

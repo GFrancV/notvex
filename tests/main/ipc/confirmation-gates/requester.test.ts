@@ -93,7 +93,7 @@ describe('registerIpcHandlers across windows (macOS activate, issue #36)', () =>
     it('cancels the schema-migration gate of vault:open-with-recovery the same way', async () => {
       vi.mocked(vault.openVaultWithRecovery).mockImplementationOnce(async (...args) => {
         replaceRequester()
-        const gate = args[3] as Gate
+        const gate = args[2] as Gate
         if (!(await gate({ fromVersion: 1, toVersion: 2 }))) {
           throw new Error('SCHEMA_MIGRATION_CANCELLED')
         }
