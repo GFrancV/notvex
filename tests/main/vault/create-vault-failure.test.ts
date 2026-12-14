@@ -1,4 +1,12 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync
+} from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 
@@ -200,6 +208,20 @@ describe('createVault() and the vault lock', () => {
     expect(deriveKey).not.toHaveBeenCalled()
     expect(readFileSync(vaultPath + '.lock', 'utf-8')).toBe(otherLock)
     expect(existsSync(vaultPath)).toBe(false)
+    expect(isVaultOpen()).toBe(false)
+  })
+
+  it("a folder that can't be written to: creation fails with Notvex's message and leaves nothing behind", async () => {
+    const vaultPath = join(vaultDir, 'test.nvx')
+    // A folder where the lock file goes makes its write fail on every OS
+    mkdirSync(vaultPath + '.lock')
+
+    await expect(createVault(vaultPath, PASSWORD)).rejects.toThrow(
+      /^Couldn't create the vault: its folder can't be written to$/
+    )
+
+    expect(deriveKey).not.toHaveBeenCalled()
+    expect(readdirSync(vaultDir)).toEqual(['test.nvx.lock'])
     expect(isVaultOpen()).toBe(false)
   })
 

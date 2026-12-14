@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 
@@ -133,5 +133,48 @@ describe('openVault / openVaultWithRecovery cleanup (issues #17, #58)', () => {
     expect(openedPaths).toHaveLength(1)
     expect(existsSync(openedPaths[0])).toBe(false)
     await expect(openVault(vaultPath, password)).resolves.not.toBeNull()
+  }, 60_000)
+})
+
+describe("openVault / openVaultWithRecovery on a folder that can't be written to", () => {
+  let vaultDir: string
+
+  afterEach(async () => {
+    try {
+      await closeVault()
+    } catch {
+      /* ignore */
+    }
+    rmSync(vaultDir, { recursive: true, force: true })
+  })
+
+  it("openVault() on a folder that can't be written to fails with Notvex's message and stays locked", async () => {
+    vaultDir = mkdtempSync(join(tmpdir(), 'notvex-test-'))
+    const vaultPath = join(vaultDir, 'test.nvx')
+    const password = 'correct horse battery staple'
+    await createVault(vaultPath, password)
+    await closeVault()
+    // A folder where the lock file goes makes its write fail on every OS
+    mkdirSync(vaultPath + '.lock')
+
+    await expect(openVault(vaultPath, password)).rejects.toThrow(
+      /^Couldn't open the vault: its folder can't be written to$/
+    )
+
+    expect(isVaultOpen()).toBe(false)
+  }, 60_000)
+
+  it("openVaultWithRecovery() on a folder that can't be written to fails with Notvex's message and stays locked", async () => {
+    vaultDir = mkdtempSync(join(tmpdir(), 'notvex-test-'))
+    const vaultPath = join(vaultDir, 'test.nvx')
+    const { mnemonic } = await createVault(vaultPath, 'correct horse battery staple')
+    await closeVault()
+    mkdirSync(vaultPath + '.lock')
+
+    await expect(openVaultWithRecovery(vaultPath, mnemonic)).rejects.toThrow(
+      /^Couldn't open the vault: its folder can't be written to$/
+    )
+
+    expect(isVaultOpen()).toBe(false)
   }, 60_000)
 })
