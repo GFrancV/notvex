@@ -95,6 +95,24 @@ describe('confirmation gates: cancelPendingConfirmations (issue #36)', () => {
     })
   })
 
+  it('leaves the next vault:open free to proceed after one that throws partway', async () => {
+    const { ensureVaultBackupDir } = await import('@main/vault/backups')
+    vi.mocked(ensureVaultBackupDir).mockImplementationOnce(() => {
+      throw new Error('backup folder not writable')
+    })
+    await expect(invoke('vault:open', '/v.nvx', 'pw')).resolves.toEqual({
+      success: false,
+      error: 'backup folder not writable'
+    })
+
+    const second = invoke('vault:open', '/v.nvx', 'pw')
+    await flush()
+    ipc.cancelPendingConfirmations()
+
+    // Reaching the schema gate proves the failed unlock was ended.
+    await expect(second).resolves.toEqual({ success: false, error: 'MIGRATION_CANCELLED' })
+  })
+
   it('settles and unwedges vault:open-with-recovery the same way', async () => {
     vi.mocked(container.shouldWarnOpeningInDevBuild).mockReturnValue(true)
     const first = invoke('vault:open-with-recovery', '/v.nvx', 'words')
