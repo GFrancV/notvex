@@ -68,11 +68,15 @@ export function unlockingPath(): string | null {
   return session.kind === 'unlocking' ? session.path : null
 }
 
+let createEnded: Promise<void> = Promise.resolve()
+let settleCreate = (): void => {}
+
 // Same contract as startUnlock(), for a create.
 export function startCreate(): string | null {
   switch (session.kind) {
     case 'idle':
       session = { kind: 'creating', lockPending: false, orphaned: false }
+      createEnded = new Promise((resolve) => (settleCreate = resolve))
       return null
     case 'unlocking':
       return "Couldn't create the vault: another vault is being unlocked"
@@ -107,7 +111,14 @@ export function endUnlock(): void {
 }
 
 export function endCreate(): void {
-  if (session.kind === 'creating') session = { kind: 'idle' }
+  if (session.kind !== 'creating') return
+  session = { kind: 'idle' }
+  settleCreate()
+}
+
+// Resolves once no create is running: at once when none is, else when it ends, however it ends.
+export function whenCreateEnds(): Promise<void> {
+  return createEnded
 }
 
 export function holdHardLock(): void {
