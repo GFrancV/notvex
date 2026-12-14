@@ -5,10 +5,10 @@ import type { WebContents } from 'electron'
 // and master key (isVaultOpen()), so there is no second copy to drift from it.
 
 // lockPending: a hard lock that found nothing open yet; the unlock or create applies it once the
-// vault exists. orphaned: the renderer that asked for the unlock was replaced (reload, crash) while
-// its window stayed alive, so nobody is left to show the vault to. gate: a prompt the unlock is
-// parked on (dev-build warning, header or schema migration); only the renderer it was sent to
-// answers it. Gates run in sequence, so at most one is up.
+// vault exists. orphaned: the renderer that asked for the unlock or create was replaced (reload,
+// crash) while its window stayed alive, so nobody is left to show the vault to. gate: a prompt
+// the unlock is parked on (dev-build warning, header or schema migration); only the renderer it
+// was sent to answers it. Gates run in sequence, so at most one is up.
 type Session =
   | { kind: 'idle' }
   | {
@@ -18,7 +18,7 @@ type Session =
       orphaned: boolean
       gate: Gate | null
     }
-  | { kind: 'creating'; lockPending: boolean }
+  | { kind: 'creating'; lockPending: boolean; orphaned: boolean }
 
 type GateKind = 'dev-build' | 'migration'
 export interface GateAnswer {
@@ -72,7 +72,7 @@ export function unlockingPath(): string | null {
 export function startCreate(): string | null {
   switch (session.kind) {
     case 'idle':
-      session = { kind: 'creating', lockPending: false }
+      session = { kind: 'creating', lockPending: false, orphaned: false }
       return null
     case 'unlocking':
       return "Couldn't create the vault: another vault is being unlocked"
@@ -95,8 +95,10 @@ export function unlockOutcome(senderLive: boolean): 'show' | 'relock' | 'lock' {
 }
 
 // Same contract as unlockOutcome(), for a create.
-export function createOutcome(): 'show' | 'lock' {
-  return session.kind === 'creating' && session.lockPending ? 'lock' : 'show'
+export function createOutcome(): 'show' | 'relock' | 'lock' {
+  if (session.kind !== 'creating') return 'show'
+  if (session.orphaned) return 'relock'
+  return session.lockPending ? 'lock' : 'show'
 }
 
 // A gate is always settled by then: the unlock awaited it.
@@ -122,10 +124,10 @@ export function holdHardLock(): void {
 export function markRendererReplaced(): void {
   switch (session.kind) {
     case 'unlocking':
+    case 'creating':
       session = { ...session, orphaned: true }
       return
     case 'idle':
-    case 'creating':
       return
   }
 }

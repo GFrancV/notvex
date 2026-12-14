@@ -17,6 +17,7 @@ import { CURRENT_VERSION_MIN } from '@shared/types'
 import type { PendingVault } from '@shared/types'
 import { dialogDefaultPath, rememberDialogDir } from '../dialog-dir'
 import { logError } from '../log/log'
+import { setPendingVault } from '../pending-vault'
 import { fail, handle, type IpcResult, ok, readFully, requireVault } from '../ipc/core'
 import type { SchemaMigrationGate } from './db/migrations'
 import {
@@ -165,6 +166,8 @@ async function confirmDevBuildWarning(sender: WebContents, filePath: string): Pr
 // it, or it reloaded/crashed. An open vault would boot the next page straight into the notes.
 async function relockOrphanedVault(): Promise<IpcResult<never>> {
   await closeVault()
+  // A create marks its key on screen before it knows nobody is left to show it to
+  clearKeyOnScreen()
   return fail('No window is open')
 }
 
@@ -330,7 +333,14 @@ export function registerVaultHandlers(takePendingVault: () => PendingVault | nul
       const result = await createVault(filePath, password, !app.isPackaged, kdfLevelId)
       markIssuedRecoveryKey(filePath)
       recordVaultUsedNonFatal('vault:create', filePath)
-      if (createOutcome() === 'lock') {
+      const outcome = createOutcome()
+      if (outcome === 'relock') {
+        // The phrase never reached a page, so the next one opens on this vault to offer a new key
+        setPendingVault({ path: filePath, mode: 'open' })
+        // await, not return: the finally that ends the create must wait for the close
+        return await relockOrphanedVault()
+      }
+      if (outcome === 'lock') {
         await lockAndRecycle(liveWin())
         return fail(
           "Couldn't show the recovery key: the vault was locked while it was created. Unlock it to get a new one"
