@@ -11,7 +11,13 @@ import type { WebContents } from 'electron'
 // answers it. Gates run in sequence, so at most one is up.
 type Session =
   | { kind: 'idle' }
-  | { kind: 'unlocking'; lockPending: boolean; orphaned: boolean; gate: Gate | null }
+  | {
+      kind: 'unlocking'
+      path: string | null
+      lockPending: boolean
+      orphaned: boolean
+      gate: Gate | null
+    }
   | { kind: 'creating'; lockPending: boolean }
 
 type GateKind = 'dev-build' | 'migration'
@@ -39,16 +45,27 @@ export function sessionState(): Session['kind'] {
  * const refused = startUnlock()
  * if (refused) return fail(refused) // 'Unlock already in progress'
  */
-export function startUnlock(): string | null {
+export function startUnlock(filePath?: string): string | null {
   switch (session.kind) {
     case 'idle':
-      session = { kind: 'unlocking', lockPending: false, orphaned: false, gate: null }
+      session = {
+        kind: 'unlocking',
+        path: filePath ?? null,
+        lockPending: false,
+        orphaned: false,
+        gate: null
+      }
       return null
     case 'unlocking':
       return 'Unlock already in progress'
     case 'creating':
       return "Couldn't open the vault: a vault is being created"
   }
+}
+
+/** The vault file being unlocked, or null when no unlock is running. */
+export function unlockingPath(): string | null {
+  return session.kind === 'unlocking' ? session.path : null
 }
 
 // Same contract as startUnlock(), for a create.

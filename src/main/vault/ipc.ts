@@ -112,8 +112,8 @@ function throttleDelaySeconds(attempts: number): number {
   return 60 * (attempts - 6)
 }
 
-function startThrottledUnlock(): IpcResult<never> | null {
-  const refused = startUnlock()
+function startThrottledUnlock(filePath: string): IpcResult<never> | null {
+  const refused = startUnlock(filePath)
   if (refused) return fail(refused)
   if (Date.now() < unlockThrottle.lockedUntil) {
     endUnlock()
@@ -220,7 +220,7 @@ async function unlockVault(
   keyFileContents: Uint8Array | undefined,
   open: OpenEngine
 ): Promise<IpcResult<OpenedVersion>> {
-  const throttleErr = startThrottledUnlock()
+  const throttleErr = startThrottledUnlock(filePath)
   if (throttleErr) return throttleErr
   try {
     // Pre-check container header before authenticating to surface format errors early

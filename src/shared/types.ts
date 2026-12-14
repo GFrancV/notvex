@@ -361,4 +361,6 @@ export interface NotvexAPI {
   onPackFailed(callback: () => void): () => void
   onReloadRequested(callback: () => void): () => void
   onOpenFile(callback: (filePath: string) => void): () => void
+  /** Fires when a vault file was not opened because another vault is being unlocked. */
+  onOpenFileRefused(callback: (filePath: string) => void): () => void
 }

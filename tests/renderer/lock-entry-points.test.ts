@@ -10,9 +10,12 @@ import type { NoteListItem, PendingVault, Tag } from '@shared/types'
 const pushed = vi.hoisted(() => ({
   autoLocked: null as null | (() => void),
   openFile: null as null | ((path: string) => void),
+  openFileRefused: null as null | ((path: string) => void),
+  toastError: vi.fn(),
   pendingFile: null as null | PendingVault
 }))
 
+vi.mock('sonner', () => ({ toast: { error: pushed.toastError } }))
 vi.mock('@/lib/ipc', () => ({
   notvex: {
     platform: 'win32',
@@ -24,6 +27,10 @@ vi.mock('@/lib/ipc', () => ({
     },
     onOpenFile: (cb: (path: string) => void) => {
       pushed.openFile = cb
+      return () => {}
+    },
+    onOpenFileRefused: (cb: (path: string) => void) => {
+      pushed.openFileRefused = cb
       return () => {}
     },
     onPackFailed: () => () => {}
@@ -93,6 +100,8 @@ const expectSessionCleared = (): void => {
 beforeEach(() => {
   pushed.autoLocked = null
   pushed.openFile = null
+  pushed.openFileRefused = null
+  pushed.toastError.mockClear()
   pushed.pendingFile = null
 })
 
@@ -139,6 +148,21 @@ describe('locks pushed by main', () => {
     expect(screen.getByText('unlock view')).toBeTruthy()
     expectSessionCleared()
     expect(useVaultStore.getState().pendingOpenVaultPath).toBe('C:/vaults/other.nvx')
+  })
+})
+
+describe('a file main refused', () => {
+  it('a refused file shows a notice naming it and leaves the screen as it was', async () => {
+    await renderUnlockedApp()
+    act(() => useVaultStore.setState({ status: 'locked' }))
+
+    act(() => pushed.openFileRefused?.('C:/vaults/other.nvx'))
+
+    expect(pushed.toastError).toHaveBeenCalledExactlyOnceWith(
+      "Couldn't open other.nvx: another vault is being unlocked"
+    )
+    expect(screen.getByText('unlock view')).toBeTruthy()
+    expect(useVaultStore.getState().pendingOpenVaultPath).toBeNull()
   })
 })
 
