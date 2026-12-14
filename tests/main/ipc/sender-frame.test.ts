@@ -36,8 +36,6 @@ const APP_URL = pathToFileURL(rendererIndexPath).href
 
 const REFUSED = { success: false, error: 'Untrusted sender' }
 
-// A refused call returns synchronously and a served one is async, so always
-// hand back a promise.
 function invokeFromFrame(
   url: string | null,
   channel: string,
