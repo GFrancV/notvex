@@ -27,7 +27,6 @@ import {
   decryptBytes,
   decryptField,
   deriveKey,
-  deriveRecoveryWrapKey,
   encryptBytes,
   encryptField,
   generateSalt,
@@ -370,10 +369,8 @@ export async function createVault(
 
     const mnemonic = generateMnemonic()
     const mnemonicKey = mnemonicToMasterKey(mnemonic)
-    const wrapKey = deriveRecoveryWrapKey(mnemonicKey, undefined)
+    const { ciphertext: recCt, nonce: recNonce } = encryptBytes(rawKey, mnemonicKey)
     memzero(mnemonicKey)
-    const { ciphertext: recCt, nonce: recNonce } = encryptBytes(rawKey, wrapKey)
-    memzero(wrapKey)
     const recoveryBlob = Buffer.concat([Buffer.from(recNonce), Buffer.from(recCt)])
 
     // Close DB to flush all pages to the temp file, then pack the .nvx container
@@ -528,8 +525,6 @@ export async function openVaultWithRecovery(
 
   // A wrong mnemonic fails the AEAD tag and returns null.
   const mnemonicKey = mnemonicToMasterKey(mnemonic)
-  const wrapKey = deriveRecoveryWrapKey(mnemonicKey, undefined)
-  memzero(mnemonicKey)
 
   // RecoveryBlob layout: [24B nonce][ciphertext]
   const recNonce = metadata.recoveryBlob.subarray(0, 24)
@@ -537,13 +532,12 @@ export async function openVaultWithRecovery(
 
   let rawKey: Uint8Array
   try {
-    rawKey = decryptBytes(recCt, recNonce, wrapKey)
+    rawKey = decryptBytes(recCt, recNonce, mnemonicKey)
   } catch {
-    memzero(wrapKey)
     releaseLock()
     return null
   } finally {
-    memzero(wrapKey)
+    memzero(mnemonicKey)
   }
 
   const tmp = makeTempDbPath()
@@ -729,11 +723,9 @@ async function doChangePassword(
       // Generate new recovery blob wrapping the new key
       const mnemonic = generateMnemonic()
       const mnemonicKey = mnemonicToMasterKey(mnemonic)
-      const wrapKey = deriveRecoveryWrapKey(mnemonicKey, undefined)
+      const { ciphertext: recCt, nonce: recNonce } = encryptBytes(newRawKey, mnemonicKey)
       memzero(mnemonicKey)
-      const { ciphertext: recCt, nonce: recNonce } = encryptBytes(newRawKey, wrapKey)
       const newRecoveryBlob = Buffer.concat([Buffer.from(recNonce), Buffer.from(recCt)])
-      memzero(wrapKey)
 
       const dbBytes = readFileSync(tempDbPath)
       const containerMasterKey = Buffer.from(newRawKey)
@@ -813,11 +805,9 @@ async function doRotateVaultCredentials(newPassword: string): Promise<{ mnemonic
 
       const mnemonic = generateMnemonic()
       const mnemonicKey = mnemonicToMasterKey(mnemonic)
-      const wrapKey = deriveRecoveryWrapKey(mnemonicKey, undefined)
+      const { ciphertext: recCt, nonce: recNonce } = encryptBytes(newRawKey, mnemonicKey)
       memzero(mnemonicKey)
-      const { ciphertext: recCt, nonce: recNonce } = encryptBytes(newRawKey, wrapKey)
       const newRecoveryBlob = Buffer.concat([Buffer.from(recNonce), Buffer.from(recCt)])
-      memzero(wrapKey)
 
       const dbBytes = readFileSync(tempDbPath)
       const containerMasterKey = Buffer.from(newRawKey)
@@ -1010,11 +1000,9 @@ async function doConfigureKeyFile(
 
       const mnemonic = generateMnemonic()
       const mnemonicKey = mnemonicToMasterKey(mnemonic)
-      const wrapKey = deriveRecoveryWrapKey(mnemonicKey, undefined)
+      const { ciphertext: recCt, nonce: recNonce } = encryptBytes(newRawKey, mnemonicKey)
       memzero(mnemonicKey)
-      const { ciphertext: recCt, nonce: recNonce } = encryptBytes(newRawKey, wrapKey)
       const newRecoveryBlob = Buffer.concat([Buffer.from(recNonce), Buffer.from(recCt)])
-      memzero(wrapKey)
 
       const dbBytes = readFileSync(tempDbPath)
       const containerMasterKey = Buffer.from(newRawKey)
@@ -1114,11 +1102,9 @@ async function doRemoveKeyFile(
 
       const mnemonic = generateMnemonic()
       const mnemonicKey = mnemonicToMasterKey(mnemonic)
-      const wrapKey = deriveRecoveryWrapKey(mnemonicKey, undefined)
+      const { ciphertext: recCt, nonce: recNonce } = encryptBytes(newRawKey, mnemonicKey)
       memzero(mnemonicKey)
-      const { ciphertext: recCt, nonce: recNonce } = encryptBytes(newRawKey, wrapKey)
       const newRecoveryBlob = Buffer.concat([Buffer.from(recNonce), Buffer.from(recCt)])
-      memzero(wrapKey)
 
       const dbBytes = readFileSync(tempDbPath)
       const containerMasterKey = Buffer.from(newRawKey)
