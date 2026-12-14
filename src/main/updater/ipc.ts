@@ -13,21 +13,13 @@ import {
 
 export function registerUpdaterHandlers(): void {
   const checkForUpdates = async (): Promise<IpcResult<string | null>> => {
-    try {
-      const result = await autoUpdater.checkForUpdates()
-      const available = result?.isUpdateAvailable ?? false
-      return ok(available ? (result?.updateInfo.version ?? null) : null)
-    } catch (e) {
-      return fail(e)
-    }
+    const result = await autoUpdater.checkForUpdates()
+    const available = result?.isUpdateAvailable ?? false
+    return ok(available ? (result?.updateInfo.version ?? null) : null)
   }
 
   handle('updater:check-now', () => {
-    try {
-      clearUpdateSilences()
-    } catch (e) {
-      return fail(e)
-    }
+    clearUpdateSilences()
     return checkForUpdates()
   })
 
@@ -40,12 +32,8 @@ export function registerUpdaterHandlers(): void {
 
   handle('updater:snooze', (_e, version: unknown) => {
     if (typeof version !== 'string' || version === '') return fail('Invalid version')
-    try {
-      snoozeUpdate(version)
-      return ok(null)
-    } catch (e) {
-      return fail(e)
-    }
+    snoozeUpdate(version)
+    return ok(null)
   })
 
   handle('updater:dismiss', (_e, version: unknown) => {
@@ -55,28 +43,14 @@ export function registerUpdaterHandlers(): void {
   })
 
   handle('updater:download', async () => {
-    try {
-      await downloadUpdate()
-      return ok(null)
-    } catch (e) {
-      return fail(e)
-    }
+    await downloadUpdate()
+    return ok(null)
   })
 
   handle('updater:install-now', () => {
-    try {
-      installUpdate()
-      return ok(null)
-    } catch (e) {
-      return fail(e)
-    }
+    installUpdate()
+    return ok(null)
   })
 
-  handle('updater:get-current-version', () => {
-    try {
-      return ok(app.getVersion())
-    } catch (e) {
-      return fail(e)
-    }
-  })
+  handle('updater:get-current-version', () => ok(app.getVersion()))
 }

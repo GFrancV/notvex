@@ -292,8 +292,6 @@ async function unlockVault(
       return fail(LOCKED_DURING_UNLOCK)
     }
     return ok(vaultVersion)
-  } catch (e) {
-    return fail(e)
   } finally {
     endUnlock()
   }
@@ -302,23 +300,13 @@ async function unlockVault(
 // ─── Register the vault's handlers ───────────────────────────────────────────
 
 export function registerVaultHandlers(takePendingVault: () => PendingVault | null): void {
-  handle('vault:get-pending-file', () => {
-    try {
-      return ok(takePendingVault())
-    } catch (e) {
-      return fail(e)
-    }
-  })
+  handle('vault:get-pending-file', () => ok(takePendingVault()))
 
   handle('vault:has-vault', (_e, filePath?: string) => {
-    try {
-      const path = filePath ?? getCurrentVaultPath()
-      if (!path) return ok('missing')
-      if (!isLocalVaultPath(path)) return fail('Vaults on network shares are not supported')
-      return ok(vaultFileStatus(path))
-    } catch (e) {
-      return fail(e)
-    }
+    const path = filePath ?? getCurrentVaultPath()
+    if (!path) return ok('missing')
+    if (!isLocalVaultPath(path)) return fail('Vaults on network shares are not supported')
+    return ok(vaultFileStatus(path))
   })
 
   handle('kdf:measure', async (_e, kdfLevelId: unknown): Promise<IpcResult<KdfMeasurement>> => {
@@ -350,8 +338,6 @@ export function registerVaultHandlers(takePendingVault: () => PendingVault | nul
       }
       touchActivity()
       return ok(result)
-    } catch (e) {
-      return fail(e)
     } finally {
       endCreate()
     }
@@ -365,53 +351,33 @@ export function registerVaultHandlers(takePendingVault: () => PendingVault | nul
 
   // The four gate answers below are no-ops unless they come from the window the gate was sent to.
   handle('vault:migration-confirmed', (event, createBackup: boolean) => {
-    try {
-      confirmGate(event.sender, 'migration', createBackup)
-      return ok(null)
-    } catch (e) {
-      return fail(e)
-    }
+    confirmGate(event.sender, 'migration', createBackup)
+    return ok(null)
   })
 
   handle('vault:migration-cancelled', (event) => {
-    try {
-      cancelGate(event.sender)
-      return ok(null)
-    } catch (e) {
-      return fail(e)
-    }
+    cancelGate(event.sender)
+    return ok(null)
   })
 
   handle('vault:dev-build-warning-confirmed', (event) => {
-    try {
-      confirmGate(event.sender, 'dev-build', false)
-      return ok(null)
-    } catch (e) {
-      return fail(e)
-    }
+    confirmGate(event.sender, 'dev-build', false)
+    return ok(null)
   })
 
   handle('vault:dev-build-warning-cancelled', (event) => {
-    try {
-      cancelGate(event.sender)
-      return ok(null)
-    } catch (e) {
-      return fail(e)
-    }
+    cancelGate(event.sender)
+    return ok(null)
   })
 
   handle('vault:unlock-throttle-status', () => {
-    try {
-      const now = Date.now()
-      const waitMs = Math.max(0, unlockThrottle.lockedUntil - now)
-      return ok({
-        isThrottled: waitMs > 0,
-        waitSeconds: Math.ceil(waitMs / 1000),
-        failedAttempts: unlockThrottle.failedAttempts
-      })
-    } catch (e) {
-      return fail(e)
-    }
+    const now = Date.now()
+    const waitMs = Math.max(0, unlockThrottle.lockedUntil - now)
+    return ok({
+      isThrottled: waitMs > 0,
+      waitSeconds: Math.ceil(waitMs / 1000),
+      failedAttempts: unlockThrottle.failedAttempts
+    })
   })
 
   // The phrase path reads the file itself, so the pre-read bytes are not passed on
@@ -483,73 +449,49 @@ export function registerVaultHandlers(takePendingVault: () => PendingVault | nul
   })
 
   handle('vault:confirm-recovery-saved', () => {
-    try {
-      clearKeyOnScreen()
-      // Reading and confirming the key was activity: the auto-lock restarts from here.
-      touchActivity()
-      const vaultPath = getVaultPath()
-      if (vaultPath) clearRecoveryUnconfirmed(vaultPath)
-      return ok(null)
-    } catch (e) {
-      return fail(e)
-    }
+    clearKeyOnScreen()
+    // Reading and confirming the key was activity: the auto-lock restarts from here.
+    touchActivity()
+    const vaultPath = getVaultPath()
+    if (vaultPath) clearRecoveryUnconfirmed(vaultPath)
+    return ok(null)
   })
 
   handle('vault:recovery-unconfirmed', () => {
-    try {
-      const vaultPath = getVaultPath()
-      return ok(vaultPath ? isRecoveryUnconfirmed(vaultPath) : false)
-    } catch (e) {
-      return fail(e)
-    }
+    const vaultPath = getVaultPath()
+    return ok(vaultPath ? isRecoveryUnconfirmed(vaultPath) : false)
   })
 
   // createPath: a vault the user is about to create, so the next renderer opens Setup for it
   handle('vault:close', async (_e, createPath?: unknown) => {
-    try {
-      const next: PendingVault | undefined =
-        typeof createPath === 'string' ? { path: createPath, mode: 'create' } : undefined
-      await lockAndRecycle(liveWin(), { next })
-      return ok(null)
-    } catch (e) {
-      return fail(e)
-    }
+    const next: PendingVault | undefined =
+      typeof createPath === 'string' ? { path: createPath, mode: 'create' } : undefined
+    await lockAndRecycle(liveWin(), { next })
+    return ok(null)
   })
 
   handle('vault:switch', async (_e, filePath: string) => {
+    // Validate before closeVaultDrained() so a bad target never locks the current vault
+    const status = vaultFileStatus(filePath)
+    if (status !== 'usable') return ok(status)
+    await lockAndRecycle(liveWin(), { next: { path: filePath, mode: 'open' } })
     try {
-      // Validate before closeVaultDrained() so a bad target never locks the current vault
-      const status = vaultFileStatus(filePath)
-      if (status !== 'usable') return ok(status)
-      await lockAndRecycle(liveWin(), { next: { path: filePath, mode: 'open' } })
-      try {
-        promoteVaultToTop(filePath)
-      } catch (e) {
-        // The vault is already closed: failing here would strand the renderer unlocked over it
-        logError('[switch] promote failed:', e)
-      }
-      return ok(status)
+      promoteVaultToTop(filePath)
     } catch (e) {
-      return fail(e)
+      // The vault is already closed: failing here would strand the renderer unlocked over it
+      logError('[switch] promote failed:', e)
     }
+    return ok(status)
   })
 
   handle('vault:clear-decrypted', () => {
-    try {
-      // Main process has no accumulated plaintext — the belt-and-suspenders signal is enough.
-      return ok(null)
-    } catch (e) {
-      return fail(e)
-    }
+    // Main process has no accumulated plaintext — the belt-and-suspenders signal is enough.
+    return ok(null)
   })
 
   handle('vault:get-has-key-file', () => {
-    try {
-      requireVault()
-      return ok(getHasKeyFileFromOpenVault())
-    } catch (e) {
-      return fail(e)
-    }
+    requireVault()
+    return ok(getHasKeyFileFromOpenVault())
   })
 
   handle(
@@ -576,59 +518,47 @@ export function registerVaultHandlers(takePendingVault: () => PendingVault | nul
   )
 
   handle('vault:get-kdf-level', () => {
-    try {
-      requireVault()
-      return ok(getKdfLevelFromOpenVault())
-    } catch (e) {
-      return fail(e)
-    }
+    requireVault()
+    return ok(getKdfLevelFromOpenVault())
   })
 
   handle('vault:save-copy-as', async () => {
+    const vaultPath = getVaultPath()
+    if (!vaultPath) return fail('No vault open')
+
+    // packContainer(), not syncContainer(): a failed sync must surface as a
+    // failed backup, not silently copy stale data. Its fs errors embed local
+    // paths, so the renderer only gets a generic message.
     try {
-      const vaultPath = getVaultPath()
-      if (!vaultPath) return fail('No vault open')
-
-      // packContainer(), not syncContainer(): a failed sync must surface as a
-      // failed backup, not silently copy stale data. Its fs errors embed local
-      // paths, so the renderer only gets a generic message.
-      try {
-        await packContainer()
-      } catch (e) {
-        logError('vault:save-copy-as: sync before copy failed:', e)
-        return fail("Couldn't sync the vault before copying. Try again.")
-      }
-
-      const vaultDir = dirname(vaultPath)
-      const vaultName = basename(vaultPath, '.nvx')
-
-      const { canceled, filePath } = await dialog.showSaveDialog(requireWin(), {
-        title: 'Save a copy of your vault',
-        defaultPath: join(vaultDir, `${vaultName}_copy.nvx`),
-        filters: [{ name: 'Notvex Vault', extensions: ['nvx'] }],
-        buttonLabel: 'Save copy'
-      })
-
-      if (canceled || !filePath) return ok(null)
-      rememberDialogDir(filePath)
-
-      copyFileSync(vaultPath, filePath)
-      return ok(filePath)
+      await packContainer()
     } catch (e) {
-      return fail(e)
+      logError('vault:save-copy-as: sync before copy failed:', e)
+      return fail("Couldn't sync the vault before copying. Try again.")
     }
+
+    const vaultDir = dirname(vaultPath)
+    const vaultName = basename(vaultPath, '.nvx')
+
+    const { canceled, filePath } = await dialog.showSaveDialog(requireWin(), {
+      title: 'Save a copy of your vault',
+      defaultPath: join(vaultDir, `${vaultName}_copy.nvx`),
+      filters: [{ name: 'Notvex Vault', extensions: ['nvx'] }],
+      buttonLabel: 'Save copy'
+    })
+
+    if (canceled || !filePath) return ok(null)
+    rememberDialogDir(filePath)
+
+    copyFileSync(vaultPath, filePath)
+    return ok(filePath)
   })
 
   handle('vault:open-backups-folder', async () => {
-    try {
-      const filePath = getVaultPath()
-      if (!filePath) return fail('No vault is currently open.')
-      if (!hasAnyBackups(filePath)) return fail('No backups yet.')
-      const result = await shell.openPath(getVaultBackupDir(filePath))
-      return result ? fail(result) : ok(null)
-    } catch (e) {
-      return fail(e)
-    }
+    const filePath = getVaultPath()
+    if (!filePath) return fail('No vault is currently open.')
+    if (!hasAnyBackups(filePath)) return fail('No backups yet.')
+    const result = await shell.openPath(getVaultBackupDir(filePath))
+    return result ? fail(result) : ok(null)
   })
 
   handle('vault:generate-key-file', async () => {
@@ -718,61 +648,49 @@ export function registerVaultHandlers(takePendingVault: () => PendingVault | nul
   })
 
   handle('vault:status', async () => {
-    try {
-      // closeVault() packs the container before it clears the path, so queue
-      // behind any in-flight close: a renderer reloaded mid-close must not
-      // read "open" and boot into the notes over a closing vault.
-      const path = await withVaultLock(async () => getVaultPath())
-      return ok(
-        path !== null ? { isOpen: true as const, vaultPath: path } : { isOpen: false as const }
-      )
-    } catch (e) {
-      return fail(e)
-    }
+    // closeVault() packs the container before it clears the path, so queue
+    // behind any in-flight close: a renderer reloaded mid-close must not
+    // read "open" and boot into the notes over a closing vault.
+    const path = await withVaultLock(async () => getVaultPath())
+    return ok(
+      path !== null ? { isOpen: true as const, vaultPath: path } : { isOpen: false as const }
+    )
   })
 
   handle('vault:choose-file', async (_e, mode: 'new' | 'existing') => {
-    try {
-      if (mode === 'new') {
-        const result = await dialog.showSaveDialog(requireWin(), {
-          title: 'Create new vault',
-          defaultPath: dialogDefaultPath('vault.nvx'),
-          filters: [{ name: 'Notvex Vault', extensions: ['nvx'] }]
-        })
-        if (result.canceled) return ok(null)
-        rememberDialogDir(result.filePath)
-        return ok(result.filePath)
-      } else {
-        const result = await dialog.showOpenDialog(requireWin(), {
-          title: 'Open existing vault',
-          defaultPath: dialogDefaultPath(),
-          properties: ['openFile'],
-          filters: [{ name: 'Notvex Vault', extensions: ['nvx'] }]
-        })
-        if (result.canceled) return ok(null)
-        rememberDialogDir(result.filePaths[0])
-        return ok(result.filePaths[0])
-      }
-    } catch (e) {
-      return fail(e)
+    if (mode === 'new') {
+      const result = await dialog.showSaveDialog(requireWin(), {
+        title: 'Create new vault',
+        defaultPath: dialogDefaultPath('vault.nvx'),
+        filters: [{ name: 'Notvex Vault', extensions: ['nvx'] }]
+      })
+      if (result.canceled) return ok(null)
+      rememberDialogDir(result.filePath)
+      return ok(result.filePath)
+    } else {
+      const result = await dialog.showOpenDialog(requireWin(), {
+        title: 'Open existing vault',
+        defaultPath: dialogDefaultPath(),
+        properties: ['openFile'],
+        filters: [{ name: 'Notvex Vault', extensions: ['nvx'] }]
+      })
+      if (result.canceled) return ok(null)
+      rememberDialogDir(result.filePaths[0])
+      return ok(result.filePaths[0])
     }
   })
 
   // The app's only renderer reload. Resolves true once reloading, false when it locked instead.
   handle('app:reload-window', async () => {
-    try {
-      const refused = reloadRefusal()
-      if (refused) return fail(refused)
-      const win = requireWin()
-      cancelPendingConfirmations()
-      const { recycled } = await lockAndRecycle(win, { drainTimeoutMs: RELOAD_DRAIN_TIMEOUT_MS })
-      if (!recycled) {
-        win.webContents.send('vault:auto-locked')
-        return ok(false)
-      }
-      return ok(true)
-    } catch (e) {
-      return fail(e)
+    const refused = reloadRefusal()
+    if (refused) return fail(refused)
+    const win = requireWin()
+    cancelPendingConfirmations()
+    const { recycled } = await lockAndRecycle(win, { drainTimeoutMs: RELOAD_DRAIN_TIMEOUT_MS })
+    if (!recycled) {
+      win.webContents.send('vault:auto-locked')
+      return ok(false)
     }
+    return ok(true)
   })
 }

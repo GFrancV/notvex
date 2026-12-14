@@ -3,7 +3,7 @@ import { app } from 'electron'
 
 import type { PendingVault } from '@shared/types'
 import { registerClipboardHandlers } from './clipboard/ipc'
-import { fail, handle, ok } from './ipc/core'
+import { handle, ok } from './ipc/core'
 import { registerLogHandlers } from './log/ipc'
 import { registerNotesHandlers } from './notes/ipc'
 import { registerPrefsHandlers } from './prefs/ipc'
@@ -35,11 +35,5 @@ export function registerIpcHandlers(
   registerLogHandlers()
   registerUpdaterHandlers()
 
-  handle('app:is-dev', () => {
-    try {
-      return ok(!app.isPackaged)
-    } catch (e) {
-      return fail(e)
-    }
-  })
+  handle('app:is-dev', () => ok(!app.isPackaged))
 }
