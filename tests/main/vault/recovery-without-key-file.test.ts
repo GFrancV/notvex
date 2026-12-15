@@ -10,12 +10,15 @@ import {
   closeVault,
   configureKeyFile,
   createVault,
+  getDb,
   getHasKeyFileFromOpenVault,
   isVaultOpen,
   openVault,
   openVaultWithRecovery,
+  recoveryKeyNeedsReissue,
   rotateVaultCredentials
 } from '@main/vault/engine'
+import { dbRun } from '@main/vault/db/queries'
 import { generateMnemonic } from '@main/vault/recovery'
 
 const PASSWORD = 'correct horse battery staple'
@@ -87,5 +90,73 @@ describe('recovery words on a vault with a key file', () => {
 
     expect(opened).toBeNull()
     expect(isVaultOpen()).toBe(false)
+  }, 60_000)
+})
+
+describe('key-file vaults with a recovery key from an older version', () => {
+  let dir: string | undefined
+
+  afterEach(async () => {
+    await closeVault().catch(() => undefined)
+    if (dir) rmSync(dir, { recursive: true, force: true })
+    dir = undefined
+  })
+
+  // Older versions wrote 1 to vault_meta.version on every vault and bound the recovery key to the
+  // key file; a vault in that state is what an upgrade finds on disk.
+  async function createOldKeyFileVault(): Promise<{ vaultPath: string; keyFile: Buffer }> {
+    dir = mkdtempSync(join(tmpdir(), 'notvex-recovery-old-'))
+    const vaultPath = join(dir, 'v.nvx')
+    const keyFile = randomBytes(32)
+    await createVault(vaultPath, PASSWORD, false, LIGHT_TIER)
+    await configureKeyFile(PASSWORD, keyFile)
+    await dbRun(getDb(), 'UPDATE vault_meta SET version = 1 WHERE id = 1')
+    await closeVault()
+    return { vaultPath, keyFile }
+  }
+
+  it('a key-file vault last given a recovery key by an older version is reported as needing a new one, on every unlock', async () => {
+    const { vaultPath, keyFile } = await createOldKeyFileVault()
+
+    await openVault(vaultPath, PASSWORD, keyFile)
+    const first = await recoveryKeyNeedsReissue()
+    await closeVault()
+    await openVault(vaultPath, PASSWORD, keyFile)
+    const second = await recoveryKeyNeedsReissue()
+
+    expect([first, second]).toEqual([true, true])
+  }, 60_000)
+
+  it.each([
+    [
+      'a password change or new recovery key',
+      (keyFile: Buffer) => changePassword(PASSWORD, PASSWORD, keyFile)
+    ],
+    ['a key-file change', (keyFile: Buffer) => configureKeyFile(PASSWORD, keyFile)]
+  ])(
+    'issuing a new recovery key on a key-file vault through %s clears that report',
+    async (_route, issue) => {
+      const { vaultPath, keyFile } = await createOldKeyFileVault()
+      await openVault(vaultPath, PASSWORD, keyFile)
+
+      await issue(keyFile)
+      await closeVault()
+      await openVault(vaultPath, PASSWORD, keyFile)
+
+      expect(await recoveryKeyNeedsReissue()).toBe(false)
+    },
+    60_000
+  )
+
+  it('a vault without a key file is never reported, whatever its marker', async () => {
+    dir = mkdtempSync(join(tmpdir(), 'notvex-recovery-old-'))
+    const vaultPath = join(dir, 'v.nvx')
+    await createVault(vaultPath, PASSWORD, false, LIGHT_TIER)
+    await dbRun(getDb(), 'UPDATE vault_meta SET version = 1 WHERE id = 1')
+    await closeVault()
+
+    await openVault(vaultPath, PASSWORD)
+
+    expect(await recoveryKeyNeedsReissue()).toBe(false)
   }, 60_000)
 })

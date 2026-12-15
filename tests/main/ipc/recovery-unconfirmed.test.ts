@@ -49,7 +49,8 @@ vi.mock('@main/vault/engine', () => ({
   changePassword: vi.fn(),
   configureKeyFile: vi.fn(),
   removeKeyFile: vi.fn(),
-  rotateVaultCredentials: vi.fn()
+  rotateVaultCredentials: vi.fn(),
+  recoveryKeyNeedsReissue: vi.fn(async () => false)
 }))
 vi.mock('@main/vault/db/queries', () => ({}))
 vi.mock('@main/clipboard/clipboard-guard', () => ({ clearClipboardIfOurs: vi.fn() }))
@@ -325,5 +326,16 @@ describe('soft locks while a new key is on screen', () => {
     await invoke('vault:change-password', 'new', 'newer')
 
     expect(ipc.isRecoveryConfirmPending()).toBe(false)
+  })
+})
+
+describe('vault:recovery-needs-reissue', () => {
+  it.each([true, false])('reports %s for the open vault', async (needsReissue) => {
+    vi.mocked(vault.recoveryKeyNeedsReissue).mockResolvedValueOnce(needsReissue)
+
+    await expect(invoke('vault:recovery-needs-reissue')).resolves.toEqual({
+      success: true,
+      data: needsReissue
+    })
   })
 })

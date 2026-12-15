@@ -52,6 +52,7 @@ const api: NotvexAPI = {
       ipcRenderer.invoke('vault:regenerate-recovery-key', pw, keyFileContents),
     confirmRecoverySaved: () => ipcRenderer.invoke('vault:confirm-recovery-saved'),
     recoveryUnconfirmed: () => ipcRenderer.invoke('vault:recovery-unconfirmed'),
+    recoveryNeedsReissue: () => ipcRenderer.invoke('vault:recovery-needs-reissue'),
     close: (createPath) => ipcRenderer.invoke('vault:close', createPath),
     clearDecryptedContent: () => ipcRenderer.invoke('vault:clear-decrypted'),
     status: () => ipcRenderer.invoke('vault:status'),

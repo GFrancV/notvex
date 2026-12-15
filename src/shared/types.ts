@@ -232,6 +232,7 @@ export interface NotvexAPI {
     ): Promise<IpcResult<ChangePasswordResult>>
     confirmRecoverySaved(): Promise<IpcResult<null>>
     recoveryUnconfirmed(): Promise<IpcResult<boolean>>
+    recoveryNeedsReissue(): Promise<IpcResult<boolean>>
     close(createPath?: string): Promise<IpcResult<null>>
     clearDecryptedContent(): Promise<IpcResult<null>>
     status(): Promise<IpcResult<VaultStatus>>

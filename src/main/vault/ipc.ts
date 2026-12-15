@@ -49,6 +49,7 @@ import {
   openVaultWithRecovery,
   packContainer,
   removeKeyFile,
+  recoveryKeyNeedsReissue,
   rotateVaultCredentials,
   withVaultLock
 } from './engine'
@@ -459,6 +460,8 @@ export function registerVaultHandlers(takePendingVault: () => PendingVault | nul
     const vaultPath = getVaultPath()
     return ok(vaultPath ? isRecoveryUnconfirmed(vaultPath) : false)
   })
+
+  handle('vault:recovery-needs-reissue', async () => ok(await recoveryKeyNeedsReissue()))
 
   // createPath: a vault the user is about to create, so the next renderer opens Setup for it
   handle('vault:close', async (_e, createPath?: unknown) => {

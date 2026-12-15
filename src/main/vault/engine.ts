@@ -290,6 +290,14 @@ export function getHasKeyFileFromOpenVault(): boolean {
   return currentHasKeyFile
 }
 
+// Older versions wrote 1 to vault_meta.version and bound the recovery key to the key file; every
+// recovery key issued while a key file is set writes 2, since it comes from the words alone.
+export async function recoveryKeyNeedsReissue(): Promise<boolean> {
+  if (!db || !currentHasKeyFile) return false
+  const meta = await dbGet<{ version: number }>(db, 'SELECT version FROM vault_meta WHERE id = 1')
+  return (meta?.version ?? 1) < 2
+}
+
 // An older vault can sit on a tier outside KDF_LEVELS, so the id is returned with its parameters.
 export function getKdfLevelFromOpenVault(): KdfLevel {
   if (!currentMetadata) throw new Error('Vault is not open')
@@ -711,6 +719,7 @@ async function doChangePassword(
 
       await dbRun(db, 'BEGIN TRANSACTION')
       try {
+        await dbRun(db, 'UPDATE vault_meta SET version = 2 WHERE id = 1')
         await reencryptNotes(masterKey, newRawKey)
         await dbRun(db, 'COMMIT')
       } catch (txErr) {
@@ -988,7 +997,7 @@ async function doConfigureKeyFile(
 
       await dbRun(db, 'BEGIN TRANSACTION')
       try {
-        await dbRun(db, 'UPDATE vault_meta SET has_key_file = 1 WHERE id = 1')
+        await dbRun(db, 'UPDATE vault_meta SET has_key_file = 1, version = 2 WHERE id = 1')
         await reencryptNotes(masterKey, newRawKey)
         await dbRun(db, 'COMMIT')
       } catch (txErr) {
