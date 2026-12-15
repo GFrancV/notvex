@@ -39,7 +39,8 @@ vi.mock('@main/ipc-handlers', () => ({
 vi.mock('@main/vault/session', () => ({
   cancelPendingConfirmations: vi.fn(),
   isRecoveryConfirmPending: vi.fn(() => false),
-  markRendererReplaced: vi.fn()
+  markRendererReplaced: vi.fn(),
+  whenCreateEnds: vi.fn(async () => undefined)
 }))
 vi.mock('@main/vault/lock', () => ({
   closeVaultDrained: vi.fn(async () => undefined),
@@ -298,6 +299,43 @@ describe('createWindow: renderer crash recovery', () => {
     expect(win.webContents.reload).not.toHaveBeenCalled()
 
     finishClose()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(win.webContents.reload).toHaveBeenCalledTimes(1)
+  })
+
+  // A page loaded mid-create would find no vault open yet and boot while it opens behind it
+  it('waits for a vault being created to finish before reloading a crashed page', async () => {
+    const { whenCreateEnds } = await import('@main/vault/session')
+    let finishCreate = (): void => {}
+    vi.mocked(whenCreateEnds).mockImplementationOnce(
+      () => new Promise((resolve) => (finishCreate = () => resolve()))
+    )
+    const win = createWindow(() => null)
+
+    crash(win)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(win.webContents.reload).not.toHaveBeenCalled()
+
+    finishCreate()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(win.webContents.reload).toHaveBeenCalledTimes(1)
+  })
+
+  it('reloads a crashed page once a failed creation ends', async () => {
+    const session =
+      await vi.importActual<typeof import('@main/vault/session')>('@main/vault/session')
+    vi.mocked((await import('@main/vault/session')).whenCreateEnds).mockImplementationOnce(
+      session.whenCreateEnds
+    )
+    session.startCreate()
+    const win = createWindow(() => null)
+
+    crash(win)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(win.webContents.reload).not.toHaveBeenCalled()
+
+    // vault:create ends its session in a finally, so a failed create ends it the same way
+    session.endCreate()
     await vi.advanceTimersByTimeAsync(0)
     expect(win.webContents.reload).toHaveBeenCalledTimes(1)
   })

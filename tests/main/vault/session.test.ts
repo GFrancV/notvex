@@ -105,11 +105,12 @@ describe('renderer replaced', () => {
     expect(answer.settled).toBeUndefined()
   })
 
-  it('leaves a create as it is', () => {
+  it('orphans the create running when it happens', () => {
     s.startCreate()
     s.markRendererReplaced()
+
     expect(s.sessionState()).toBe('creating')
-    expect(s.createOutcome()).toBe('show')
+    expect(s.createOutcome()).toBe('relock')
   })
 })
 

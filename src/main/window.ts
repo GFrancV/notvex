@@ -13,7 +13,8 @@ import { closeVaultDrained, lockVaultAndNotify, takeRecycleMark } from './vault/
 import {
   cancelPendingConfirmations,
   isRecoveryConfirmPending,
-  markRendererReplaced
+  markRendererReplaced,
+  whenCreateEnds
 } from './vault/session'
 
 const CRASH_RELOAD_GUARD_MS = 30_000
@@ -136,7 +137,8 @@ export function createWindow(takePendingVault: () => PendingVault | null): Brows
   }
 
   // A crash leaves Chromium's error page, so reload to Unlock, but only after the vault has
-  // closed: a new renderer asking vault:status mid-close would come up unlocked. One reload
+  // closed: a new renderer asking vault:status mid-close would come up unlocked. A create in
+  // progress counts too: it closes its vault itself once it ends, and the reload waits. One reload
   // per window of time, so a renderer that crashes on load can't loop and flood the log.
   let lastCrashReloadAt = -Infinity
   win.webContents.on('render-process-gone', (_event, details) => {
@@ -148,7 +150,7 @@ export function createWindow(takePendingVault: () => PendingVault | null): Brows
       return
     }
     appendError('render-process-gone', { reason: details.reason, exitCode: details.exitCode })
-    const closed = dropRenderer()
+    const closed = dropRenderer().then(whenCreateEnds)
     if (details.reason === 'clean-exit') return
     if (Date.now() - lastCrashReloadAt < CRASH_RELOAD_GUARD_MS) return
     lastCrashReloadAt = Date.now()
