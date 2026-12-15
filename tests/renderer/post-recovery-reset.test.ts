@@ -76,3 +76,24 @@ describe('PostRecoveryReset password', () => {
     expect(errors()).toEqual(['Vault is locked'])
   })
 })
+
+describe('PostRecoveryReset key file', () => {
+  it('after resetting a vault that had a key file, says the key file was removed', async () => {
+    cleanup()
+    ipc.getHasKeyFile.mockResolvedValue({ success: true, data: true })
+    ipc.rotateCredentials.mockResolvedValue({
+      success: true,
+      data: { mnemonic: Array.from({ length: 24 }, (_, i) => `word${i}`).join(' ') }
+    })
+    await act(async () => {
+      render(createElement(PostRecoveryReset))
+    })
+    fireEvent.change(newPassword(), { target: { value: 'long enough password' } })
+    fireEvent.change(confirm(), { target: { value: 'long enough password' } })
+
+    await submit()
+
+    expect(screen.getByText(/key file was removed/i)).toBeTruthy()
+    expect(screen.queryByText(/key file has not changed/i)).toBeNull()
+  })
+})

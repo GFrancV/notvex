@@ -1,0 +1,162 @@
+import { randomBytes } from 'crypto'
+import { mkdtempSync, rmSync } from 'fs'
+import { tmpdir } from 'os'
+import { join } from 'path'
+
+import { afterEach, describe, expect, it } from 'vitest'
+
+import {
+  changePassword,
+  closeVault,
+  configureKeyFile,
+  createVault,
+  getDb,
+  getHasKeyFileFromOpenVault,
+  isVaultOpen,
+  openVault,
+  openVaultWithRecovery,
+  recoveryKeyNeedsReissue,
+  rotateVaultCredentials
+} from '@main/vault/engine'
+import { dbRun } from '@main/vault/db/queries'
+import { generateMnemonic } from '@main/vault/recovery'
+
+const PASSWORD = 'correct horse battery staple'
+const NEW_PASSWORD = 'a different correct horse battery staple'
+// The lightest tier keeps the derivations cheap; the level plays no part in recovery.
+const LIGHT_TIER = 10
+
+describe('recovery words on a vault with a key file', () => {
+  let dir: string | undefined
+
+  afterEach(async () => {
+    await closeVault().catch(() => undefined)
+    if (dir) rmSync(dir, { recursive: true, force: true })
+    dir = undefined
+  })
+
+  function newVaultPath(): string {
+    dir = mkdtempSync(join(tmpdir(), 'notvex-recovery-kf-'))
+    return join(dir, 'v.nvx')
+  }
+
+  it('recovery words issued when a key file is set open the vault without the key file', async () => {
+    const vaultPath = newVaultPath()
+    await createVault(vaultPath, PASSWORD, false, LIGHT_TIER)
+    const { mnemonic } = await configureKeyFile(PASSWORD, randomBytes(32))
+    await closeVault()
+
+    const opened = await openVaultWithRecovery(vaultPath, mnemonic)
+
+    expect(opened).not.toBeNull()
+  }, 60_000)
+
+  it('recovery words issued by a password change on a key-file vault open it without the key file', async () => {
+    const vaultPath = newVaultPath()
+    await createVault(vaultPath, PASSWORD, false, LIGHT_TIER)
+    const keyFile = randomBytes(32)
+    await configureKeyFile(PASSWORD, keyFile)
+    const { mnemonic } = await changePassword(PASSWORD, NEW_PASSWORD, keyFile)
+    await closeVault()
+
+    const opened = await openVaultWithRecovery(vaultPath, mnemonic)
+
+    expect(opened).not.toBeNull()
+  }, 60_000)
+
+  it('after recovering without the key file, the new password alone unlocks the vault and its new words open it', async () => {
+    const vaultPath = newVaultPath()
+    await createVault(vaultPath, PASSWORD, false, LIGHT_TIER)
+    const { mnemonic } = await configureKeyFile(PASSWORD, randomBytes(32))
+    await closeVault()
+    await openVaultWithRecovery(vaultPath, mnemonic)
+
+    const { mnemonic: newMnemonic } = await rotateVaultCredentials(NEW_PASSWORD)
+    await closeVault()
+
+    expect(await openVault(vaultPath, NEW_PASSWORD)).not.toBeNull()
+    expect(getHasKeyFileFromOpenVault()).toBe(false)
+    await closeVault()
+    expect(await openVaultWithRecovery(vaultPath, newMnemonic)).not.toBeNull()
+  }, 60_000)
+
+  it("other valid recovery words don't open a key-file vault", async () => {
+    const vaultPath = newVaultPath()
+    await createVault(vaultPath, PASSWORD, false, LIGHT_TIER)
+    await configureKeyFile(PASSWORD, randomBytes(32))
+    await closeVault()
+
+    const opened = await openVaultWithRecovery(vaultPath, generateMnemonic())
+
+    expect(opened).toBeNull()
+    expect(isVaultOpen()).toBe(false)
+  }, 60_000)
+})
+
+describe('key-file vaults with a recovery key from an older version', () => {
+  let dir: string | undefined
+
+  afterEach(async () => {
+    await closeVault().catch(() => undefined)
+    if (dir) rmSync(dir, { recursive: true, force: true })
+    dir = undefined
+  })
+
+  // Older versions wrote 1 to vault_meta.version on every vault and bound the recovery key to the
+  // key file; a vault in that state is what an upgrade finds on disk.
+  async function createOldKeyFileVault(): Promise<{ vaultPath: string; keyFile: Buffer }> {
+    dir = mkdtempSync(join(tmpdir(), 'notvex-recovery-old-'))
+    const vaultPath = join(dir, 'v.nvx')
+    const keyFile = randomBytes(32)
+    await createVault(vaultPath, PASSWORD, false, LIGHT_TIER)
+    await configureKeyFile(PASSWORD, keyFile)
+    await dbRun(getDb(), 'UPDATE vault_meta SET version = 1 WHERE id = 1')
+    await closeVault()
+    return { vaultPath, keyFile }
+  }
+
+  it('a key-file vault last given a recovery key by an older version is reported as needing a new one, on every unlock', async () => {
+    const { vaultPath, keyFile } = await createOldKeyFileVault()
+
+    await openVault(vaultPath, PASSWORD, keyFile)
+    const first = await recoveryKeyNeedsReissue()
+    await closeVault()
+    await openVault(vaultPath, PASSWORD, keyFile)
+    const second = await recoveryKeyNeedsReissue()
+
+    expect([first, second]).toEqual([true, true])
+  }, 60_000)
+
+  it.each([
+    [
+      'a password change or new recovery key',
+      (keyFile: Buffer) => changePassword(PASSWORD, PASSWORD, keyFile)
+    ],
+    ['a key-file change', (keyFile: Buffer) => configureKeyFile(PASSWORD, keyFile)]
+  ])(
+    'issuing a new recovery key on a key-file vault through %s clears that report',
+    async (_route, issue) => {
+      const { vaultPath, keyFile } = await createOldKeyFileVault()
+      await openVault(vaultPath, PASSWORD, keyFile)
+
+      await issue(keyFile)
+      await closeVault()
+      await openVault(vaultPath, PASSWORD, keyFile)
+
+      expect(await recoveryKeyNeedsReissue()).toBe(false)
+    },
+    60_000
+  )
+
+  it('a vault without a key file is never reported, whatever its marker', async () => {
+    dir = mkdtempSync(join(tmpdir(), 'notvex-recovery-old-'))
+    const vaultPath = join(dir, 'v.nvx')
+    await createVault(vaultPath, PASSWORD, false, LIGHT_TIER)
+    await dbRun(getDb(), 'UPDATE vault_meta SET version = 1 WHERE id = 1')
+    await closeVault()
+
+    await openVault(vaultPath, PASSWORD)
+
+    expect(await recoveryKeyNeedsReissue()).toBe(false)
+  }, 60_000)
+})

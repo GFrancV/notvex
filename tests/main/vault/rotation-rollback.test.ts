@@ -1,22 +1,25 @@
+import { randomBytes } from 'crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { createNote, getNote } from '@main/vault/db/queries'
+import { createNote, dbRun, getNote } from '@main/vault/db/queries'
 import { readContainer } from '@main/vault/container'
 import { deriveKey, memzero } from '@main/vault/crypto'
 import { allocSecure, freeSecure } from '@main/vault/memlock'
 import {
   changePassword,
   closeVault,
+  configureKeyFile,
   createVault,
   getDb,
   getMasterKey,
   isVaultOpen,
   openVault,
   openVaultWithRecovery,
+  recoveryKeyNeedsReissue,
   rotateVaultCredentials
 } from '@main/vault/engine'
 import {
@@ -139,6 +142,65 @@ describe('credential rotation rollback (issues #17, #23, #39)', () => {
 
     expect(readContainer(readFileSync(vaultPath)).kdfInput.kdfTier).toBe(7)
     await expect(openVault(vaultPath, password)).resolves.not.toBeNull()
+    await closeVault()
+    await expect(openVaultWithRecovery(vaultPath, mnemonic)).resolves.not.toBeNull()
+  }, 90_000)
+
+  it('a failed reissue of a recovery key from an older version leaves the report in place', async () => {
+    vaultDir = mkdtempSync(join(tmpdir(), 'notvex-test-'))
+    const vaultPath = join(vaultDir, 'test.nvx')
+    const password = 'correct horse battery staple'
+    const keyFile = randomBytes(32)
+    // 10 is the lightest tier; the level plays no part in the rollback.
+    await createVault(vaultPath, password, false, 10)
+    await configureKeyFile(password, keyFile)
+    // What an older version leaves on disk (see recovery-without-key-file.test.ts).
+    await dbRun(getDb(), 'UPDATE vault_meta SET version = 1 WHERE id = 1')
+
+    // After COMMIT the open database already holds the new marker, so only the rollback keeps it
+    // off disk.
+    const runSpy = forceNextDbRunToFail(
+      (sql) => sql === 'PRAGMA wal_checkpoint(FULL)',
+      'simulated checkpoint failure'
+    )
+    try {
+      await expect(changePassword(password, password, keyFile)).rejects.toThrow(
+        'simulated checkpoint failure'
+      )
+    } finally {
+      runSpy.mockRestore()
+    }
+
+    expect(isVaultOpen()).toBe(false)
+    await openVault(vaultPath, password, keyFile)
+    expect(await recoveryKeyNeedsReissue()).toBe(true)
+  }, 90_000)
+
+  it('a failed post-recovery reset on a key-file vault leaves the previous password, key file and recovery words working', async () => {
+    vaultDir = mkdtempSync(join(tmpdir(), 'notvex-test-'))
+    const vaultPath = join(vaultDir, 'test.nvx')
+    const password = 'correct horse battery staple'
+    const keyFile = randomBytes(32)
+    // 10 is the lightest tier; the level plays no part in the rollback.
+    await createVault(vaultPath, password, false, 10)
+    const { mnemonic } = await configureKeyFile(password, keyFile)
+    await closeVault()
+    await openVaultWithRecovery(vaultPath, mnemonic)
+
+    const runSpy = forceNextDbRunToFail(
+      (sql) => sql === 'BEGIN TRANSACTION',
+      'simulated transaction failure'
+    )
+    try {
+      await expect(
+        rotateVaultCredentials('a different correct horse battery staple')
+      ).rejects.toThrow('simulated transaction failure')
+    } finally {
+      runSpy.mockRestore()
+    }
+
+    expect(isVaultOpen()).toBe(false)
+    await expect(openVault(vaultPath, password, keyFile)).resolves.not.toBeNull()
     await closeVault()
     await expect(openVaultWithRecovery(vaultPath, mnemonic)).resolves.not.toBeNull()
   }, 90_000)

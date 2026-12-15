@@ -219,11 +219,7 @@ export interface NotvexAPI {
       password: string,
       keyFileContents?: Uint8Array
     ): Promise<IpcResult<VaultVersion | null>>
-    openWithRecovery(
-      filePath: string,
-      mnemonic: string,
-      keyFileContents?: Uint8Array
-    ): Promise<IpcResult<VaultVersion | null>>
+    openWithRecovery(filePath: string, mnemonic: string): Promise<IpcResult<VaultVersion | null>>
     changePassword(
       currentPassword: string,
       newPassword: string,
@@ -236,6 +232,7 @@ export interface NotvexAPI {
     ): Promise<IpcResult<ChangePasswordResult>>
     confirmRecoverySaved(): Promise<IpcResult<null>>
     recoveryUnconfirmed(): Promise<IpcResult<boolean>>
+    recoveryNeedsReissue(): Promise<IpcResult<boolean>>
     close(createPath?: string): Promise<IpcResult<null>>
     clearDecryptedContent(): Promise<IpcResult<null>>
     status(): Promise<IpcResult<VaultStatus>>

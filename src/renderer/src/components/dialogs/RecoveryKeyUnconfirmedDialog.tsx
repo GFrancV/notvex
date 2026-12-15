@@ -1,3 +1,4 @@
+import { ExternalLinkIcon } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 
 import { FieldErrorSlot } from '@/components/FieldErrorSlot'
@@ -17,12 +18,31 @@ import { Field, FieldError, FieldLabel } from '@/components/ui/field'
 import { Spinner } from '@/components/ui/spinner'
 import { useFieldErrors } from '@/hooks/use-field-errors'
 import { notvex } from '@/lib/ipc'
+import { RECOVERY_KEY_DOCS_URL } from '@/lib/links'
 import { useUiStore } from '@/store/ui.store'
 
+// Both cases replace the recovery key the same way; only the explanation differs.
+const COPY = {
+  unconfirmed: {
+    title: 'Your new recovery key was never confirmed',
+    description:
+      "A new recovery key was created for this vault, but Notvex closed before you confirmed you'd saved it. The previous key no longer works.",
+    prompt: "If you didn't save it, generate a new one now. Your password stays the same."
+  },
+  reissue: {
+    title: 'Your recovery key needs to be replaced',
+    description:
+      "An older version of Notvex tied this vault's recovery key to the key file. Recovery now uses the 24 words alone, so that key no longer works. Until you replace it, forgetting your password means losing the vault.",
+    prompt: 'Enter your password and key file to generate a new key. Both stay the same.',
+    note: 'These 24 words alone open your vault. Keep them as safe as your password and key file.'
+  }
+} as const
+
 // Mounted with Main, so it asks once per unlock and comes back on every unlock until the user
-// confirms a key.
+// confirms a key, or gets one that doesn't need the key file.
 export function RecoveryKeyUnconfirmedDialog(): ReactNode {
   const [open, setOpen] = useState(false)
+  const [reason, setReason] = useState<keyof typeof COPY>('unconfirmed')
   const [hasKeyFile, setHasKeyFile] = useState(false)
   const [password, setPassword] = useState('')
   const [keyFileContents, setKeyFileContents] = useState<Uint8Array | null>(null)
@@ -34,12 +54,18 @@ export function RecoveryKeyUnconfirmedDialog(): ReactNode {
   const setLocked = useUiStore((s) => s.setSettingsLocked)
 
   useEffect(() => {
-    void notvex.vault.recoveryUnconfirmed().then(async (r) => {
-      if (!r.success || !r.data) return
+    void (async () => {
+      // A key that needs replacing doesn't work even if it was confirmed, so that case explains more.
+      const reissue = await notvex.vault.recoveryNeedsReissue()
+      if (reissue.success && reissue.data) setReason('reissue')
+      else {
+        const unconfirmed = await notvex.vault.recoveryUnconfirmed()
+        if (!unconfirmed.success || !unconfirmed.data) return
+      }
       const kf = await notvex.vault.getHasKeyFile()
       setHasKeyFile(kf.success ? kf.data : false)
       setOpen(true)
-    })
+    })()
   }, [])
 
   const fields = useFieldErrors({
@@ -77,18 +103,13 @@ export function RecoveryKeyUnconfirmedDialog(): ReactNode {
     <Dialog open={open} onOpenChange={(next) => (locked && !next ? undefined : setOpen(next))}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Your new recovery key was never confirmed</DialogTitle>
+          <DialogTitle>{COPY[reason].title}</DialogTitle>
         </DialogHeader>
-        <DialogDescription>
-          A new recovery key was created for this vault, but Notvex closed before you confirmed
-          you&apos;d saved it. The previous key no longer works.
-        </DialogDescription>
+        <DialogDescription>{COPY[reason].description}</DialogDescription>
 
         {mnemonic === '' ? (
           <div className="space-y-4">
-            <p className="text-muted-foreground text-sm">
-              If you didn&apos;t save it, generate a new one now. Your password stays the same.
-            </p>
+            <p className="text-muted-foreground text-sm">{COPY[reason].prompt}</p>
             <Field data-invalid={!!fields.error('password')}>
               <FieldLabel htmlFor="regenerate-password">Password</FieldLabel>
               <PasswordInput
@@ -117,6 +138,17 @@ export function RecoveryKeyUnconfirmedDialog(): ReactNode {
               </Field>
             )}
             <FieldError>{error}</FieldError>
+            {reason === 'reissue' && (
+              <Button
+                variant="link"
+                className="-mt-4 flex h-auto w-fit gap-1 p-0 font-normal has-[>svg]:px-0"
+                aria-label="About recovery keys (opens in your browser)"
+                onClick={() => void notvex.shell.openExternal(RECOVERY_KEY_DOCS_URL)}
+              >
+                About recovery keys
+                <ExternalLinkIcon className="size-3" aria-hidden />
+              </Button>
+            )}
             <DialogFooter>
               <Button variant="ghost" disabled={loading} onClick={() => setOpen(false)}>
                 Later
@@ -138,6 +170,7 @@ export function RecoveryKeyUnconfirmedDialog(): ReactNode {
               mnemonic={mnemonic}
               context={KEY_REPLACED}
               confirmLabel="Done"
+              note={reason === 'reissue' ? COPY.reissue.note : undefined}
               onConfirm={finish}
             />
           </div>

@@ -140,7 +140,7 @@ export function PostRecoveryReset(): ReactNode {
               context={KEY_REPLACED}
               note={
                 hadKeyFile
-                  ? 'Your key file has not changed. You will still need it along with your new password to unlock your vault.'
+                  ? 'Your key file was removed from this vault, so your new password unlocks it on its own. You can set a key file again in Settings.'
                   : undefined
               }
               confirmLabel="Done"

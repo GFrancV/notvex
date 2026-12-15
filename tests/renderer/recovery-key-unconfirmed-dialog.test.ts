@@ -8,12 +8,16 @@ const MNEMONIC = Array.from({ length: 24 }, (_, i) => `word${i}`).join(' ')
 
 const ipc = vi.hoisted(() => ({
   recoveryUnconfirmed: vi.fn(),
+  recoveryNeedsReissue: vi.fn(),
   getHasKeyFile: vi.fn(),
+  selectKeyFile: vi.fn(),
   regenerateRecoveryKey: vi.fn(),
   confirmRecoverySaved: vi.fn()
 }))
 
-vi.mock('@/lib/ipc', () => ({ notvex: { vault: ipc } }))
+const openExternal = vi.hoisted(() => vi.fn())
+
+vi.mock('@/lib/ipc', () => ({ notvex: { vault: ipc, shell: { openExternal } } }))
 
 const { RecoveryKeyUnconfirmedDialog } =
   await import('@/components/dialogs/RecoveryKeyUnconfirmedDialog')
@@ -40,6 +44,7 @@ async function generate(password = 'my password 123'): Promise<void> {
 
 beforeEach(() => {
   ipc.recoveryUnconfirmed.mockResolvedValue({ success: true, data: true })
+  ipc.recoveryNeedsReissue.mockResolvedValue({ success: true, data: false })
   ipc.getHasKeyFile.mockResolvedValue({ success: true, data: false })
   ipc.regenerateRecoveryKey.mockResolvedValue({ success: true, data: { mnemonic: MNEMONIC } })
   ipc.confirmRecoverySaved.mockResolvedValue({ success: true, data: null })
@@ -142,6 +147,74 @@ describe('RecoveryKeyUnconfirmedDialog', () => {
 
     expect(screen.queryByText(TITLE)).toBeNull()
     expect(ipc.regenerateRecoveryKey).not.toHaveBeenCalled()
+    expect(ipc.confirmRecoverySaved).not.toHaveBeenCalled()
+  })
+})
+
+describe('RecoveryKeyUnconfirmedDialog for a recovery key that still needs the key file', () => {
+  const KEY_FILE = new Uint8Array([1, 2, 3])
+
+  beforeEach(() => {
+    ipc.recoveryUnconfirmed.mockResolvedValue({ success: true, data: false })
+    ipc.recoveryNeedsReissue.mockResolvedValue({ success: true, data: true })
+    ipc.getHasKeyFile.mockResolvedValue({ success: true, data: true })
+    ipc.selectKeyFile.mockResolvedValue({
+      success: true,
+      data: { contents: KEY_FILE, filename: 'my.key', sizeBytes: 3 }
+    })
+  })
+
+  it('after unlock, says the recovery key no longer works and generates a new one', async () => {
+    await renderDialog()
+
+    expect(screen.getByText('Your recovery key needs to be replaced')).toBeTruthy()
+    expect(
+      screen.getByRole('dialog', {
+        description: /Until you replace it, forgetting your password means losing the vault\./
+      })
+    ).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'my password 123' } })
+    await click('Browse')
+    await screen.findByText('my.key')
+    await click('Generate new recovery key')
+
+    expect(ipc.regenerateRecoveryKey).toHaveBeenCalledExactlyOnceWith('my password 123', KEY_FILE)
+    expect(screen.getByText('word23')).toBeTruthy()
+    expect(screen.getByText(/These 24 words alone open your vault/)).toBeTruthy()
+  })
+
+  it('explains the replacement even when the last key was also never confirmed', async () => {
+    ipc.recoveryUnconfirmed.mockResolvedValue({ success: true, data: true })
+
+    await renderDialog()
+
+    expect(screen.getByText('Your recovery key needs to be replaced')).toBeTruthy()
+  })
+
+  it('links to how recovery keys work, in the browser', async () => {
+    await renderDialog()
+
+    await click('About recovery keys (opens in your browser)')
+
+    expect(openExternal).toHaveBeenCalledExactlyOnceWith(
+      'https://notvex.vercel.app/docs/recovery#recovery-key'
+    )
+  })
+  it('a failed reissue shows the error and keeps the dialog open', async () => {
+    ipc.regenerateRecoveryKey.mockResolvedValue({
+      success: false,
+      error: 'Incorrect password or key file'
+    })
+    await renderDialog()
+
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'wrong password' } })
+    await click('Browse')
+    await screen.findByText('my.key')
+    await click('Generate new recovery key')
+
+    expect(screen.getByText('Incorrect password or key file')).toBeTruthy()
+    expect(screen.getByText('Your recovery key needs to be replaced')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Generate new recovery key' })).toBeTruthy()
     expect(ipc.confirmRecoverySaved).not.toHaveBeenCalled()
   })
 })

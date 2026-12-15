@@ -76,27 +76,6 @@ export function hashKeyFile(contents: Buffer): string {
   return Buffer.from(hash).toString('hex')
 }
 
-export function deriveRecoveryWrapKey(
-  mnemonicKey: Uint8Array,
-  keyFileContents?: Uint8Array
-): Uint8Array {
-  assertReady()
-  if (!keyFileContents) {
-    const copy = new Uint8Array(mnemonicKey.length)
-    copy.set(mnemonicKey)
-    return copy
-  }
-  // wrapKey = BLAKE2b( mnemonicKey || BLAKE2b(keyFileContents) )
-  const kfHash = sodium.crypto_generichash(32, keyFileContents, new Uint8Array(0))
-  const combined = new Uint8Array(mnemonicKey.length + kfHash.length)
-  combined.set(mnemonicKey)
-  combined.set(kfHash, mnemonicKey.length)
-  const wrapKey = sodium.crypto_generichash(32, combined, new Uint8Array(0))
-  sodium.memzero(kfHash)
-  sodium.memzero(combined)
-  return wrapKey
-}
-
 export function deriveKey(
   password: string,
   salt: Uint8Array,

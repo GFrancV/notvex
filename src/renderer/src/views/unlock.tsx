@@ -60,7 +60,6 @@ export function Unlock(): ReactNode {
 
   const countdownRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const keyFileContentsRef = useRef<Uint8Array | null>(null)
-  const recoveryKeyFileContentsRef = useRef<Uint8Array | null>(null)
   const pendingPathRef = useRef(pendingOpenVaultPath)
   const pickedFromMenuRef = useRef(false)
   const passwordRef = useRef<HTMLInputElement>(null)
@@ -111,7 +110,6 @@ export function Unlock(): ReactNode {
       setPassword('')
       setMnemonic('')
       keyFileContentsRef.current = null
-      recoveryKeyFileContentsRef.current = null
       const fileRes = await notvex.vault.hasVault(path)
       if (fileRes.success && fileRes.data !== 'usable') {
         setUnopenable(fileRes.data)
@@ -209,11 +207,7 @@ export function Unlock(): ReactNode {
     setLoading(true)
     dismissRefusal()
     try {
-      const res = await notvex.vault.openWithRecovery(
-        vaultPath,
-        mnemonic.trim(),
-        recoveryKeyFileContentsRef.current ?? undefined
-      )
+      const res = await notvex.vault.openWithRecovery(vaultPath, mnemonic.trim())
       if (!res.success) {
         // A declined prompt, not a credential failure — see handleUnlockVault.
         if (res.error === 'MIGRATION_CANCELLED' || res.error === 'DEV_BUILD_WARNING_CANCELLED')
@@ -223,7 +217,7 @@ export function Unlock(): ReactNode {
         return
       }
       if (res.data === null) {
-        setError('Invalid recovery key or key file.')
+        setError('Invalid recovery key.')
         focusInput()
         return
       }
@@ -480,28 +474,6 @@ export function Unlock(): ReactNode {
                     </p>
                   </FieldDescription>
                 </Field>
-
-                <Collapsible
-                  open={advancedOpen}
-                  onOpenChange={setAdvancedOpen}
-                  className="rounded-md border-0 transition duration-300 data-[state=open]:border"
-                >
-                  <CollapsibleTrigger asChild>
-                    <Button variant="ghost" className="group w-full justify-start">
-                      Advanced options
-                      <ChevronDownIcon className="ml-auto transition-transform duration-300 group-data-[state=open]:rotate-180" />
-                    </Button>
-                  </CollapsibleTrigger>
-                  <CollapsibleContent className="px-3 py-4">
-                    <Field>
-                      <FieldLabel>Key file</FieldLabel>
-                      <KeyFileInput
-                        onChange={(c) => (recoveryKeyFileContentsRef.current = c)}
-                        onClear={() => (recoveryKeyFileContentsRef.current = null)}
-                      />
-                    </Field>
-                  </CollapsibleContent>
-                </Collapsible>
 
                 <FieldError>{error}</FieldError>
 

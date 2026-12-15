@@ -27,7 +27,6 @@ import {
   decryptBytes,
   decryptField,
   deriveKey,
-  deriveRecoveryWrapKey,
   encryptBytes,
   encryptField,
   generateSalt,
@@ -75,7 +74,6 @@ let currentVaultPath: string | null = null
 let currentMetadata: ContainerMetadata | null = null
 let currentHasKeyFile: boolean = false
 let tempDbPath: string | null = null
-let pendingKeyFileContents: Uint8Array | null = null
 
 // ─── Lock state ──────────────────────────────────────────────────────────────
 
@@ -292,6 +290,14 @@ export function getHasKeyFileFromOpenVault(): boolean {
   return currentHasKeyFile
 }
 
+// Older versions wrote 1 to vault_meta.version and bound the recovery key to the key file; every
+// recovery key issued while a key file is set writes 2, since it comes from the words alone.
+export async function recoveryKeyNeedsReissue(): Promise<boolean> {
+  if (!db || !currentHasKeyFile) return false
+  const meta = await dbGet<{ version: number }>(db, 'SELECT version FROM vault_meta WHERE id = 1')
+  return (meta?.version ?? 1) < 2
+}
+
 // An older vault can sit on a tier outside KDF_LEVELS, so the id is returned with its parameters.
 export function getKdfLevelFromOpenVault(): KdfLevel {
   if (!currentMetadata) throw new Error('Vault is not open')
@@ -371,10 +377,8 @@ export async function createVault(
 
     const mnemonic = generateMnemonic()
     const mnemonicKey = mnemonicToMasterKey(mnemonic)
-    const wrapKey = deriveRecoveryWrapKey(mnemonicKey, undefined)
+    const { ciphertext: recCt, nonce: recNonce } = encryptBytes(rawKey, mnemonicKey)
     memzero(mnemonicKey)
-    const { ciphertext: recCt, nonce: recNonce } = encryptBytes(rawKey, wrapKey)
-    memzero(wrapKey)
     const recoveryBlob = Buffer.concat([Buffer.from(recNonce), Buffer.from(recCt)])
 
     // Close DB to flush all pages to the temp file, then pack the .nvx container
@@ -514,7 +518,6 @@ export async function openVault(
 export async function openVaultWithRecovery(
   filePath: string,
   mnemonic: string,
-  keyFileContents?: Uint8Array,
   onSchemaMigrationNeeded?: SchemaMigrationGate
 ): Promise<VaultVersion | null> {
   await initSodium()
@@ -528,11 +531,8 @@ export async function openVaultWithRecovery(
   cleanupOrphanedTempFiles(filePath)
   acquireLock(filePath, 'open')
 
-  // The wrap key also binds the key file when one is configured (deriveRecoveryWrapKey()); a
-  // wrong mnemonic or key file fails the AEAD tag and returns null.
+  // A wrong mnemonic fails the AEAD tag and returns null.
   const mnemonicKey = mnemonicToMasterKey(mnemonic)
-  const wrapKey = deriveRecoveryWrapKey(mnemonicKey, keyFileContents)
-  memzero(mnemonicKey)
 
   // RecoveryBlob layout: [24B nonce][ciphertext]
   const recNonce = metadata.recoveryBlob.subarray(0, 24)
@@ -540,13 +540,12 @@ export async function openVaultWithRecovery(
 
   let rawKey: Uint8Array
   try {
-    rawKey = decryptBytes(recCt, recNonce, wrapKey)
+    rawKey = decryptBytes(recCt, recNonce, mnemonicKey)
   } catch {
-    memzero(wrapKey)
     releaseLock()
     return null
   } finally {
-    memzero(wrapKey)
+    memzero(mnemonicKey)
   }
 
   const tmp = makeTempDbPath()
@@ -584,7 +583,6 @@ export async function openVaultWithRecovery(
     currentMetadata = metadata
     currentHasKeyFile = (meta.has_key_file ?? 0) === 1
     tempDbPath = tmp
-    pendingKeyFileContents = keyFileContents ?? null
     return { maj: metadata.versionMaj, min: metadata.versionMin }
   } catch (err) {
     releaseLock()
@@ -721,6 +719,7 @@ async function doChangePassword(
 
       await dbRun(db, 'BEGIN TRANSACTION')
       try {
+        await dbRun(db, 'UPDATE vault_meta SET version = 2 WHERE id = 1')
         await reencryptNotes(masterKey, newRawKey)
         await dbRun(db, 'COMMIT')
       } catch (txErr) {
@@ -733,14 +732,9 @@ async function doChangePassword(
       // Generate new recovery blob wrapping the new key
       const mnemonic = generateMnemonic()
       const mnemonicKey = mnemonicToMasterKey(mnemonic)
-      const wrapKey = deriveRecoveryWrapKey(
-        mnemonicKey,
-        currentHasKeyFile ? keyFileContents : undefined
-      )
+      const { ciphertext: recCt, nonce: recNonce } = encryptBytes(newRawKey, mnemonicKey)
       memzero(mnemonicKey)
-      const { ciphertext: recCt, nonce: recNonce } = encryptBytes(newRawKey, wrapKey)
       const newRecoveryBlob = Buffer.concat([Buffer.from(recNonce), Buffer.from(recCt)])
-      memzero(wrapKey)
 
       const dbBytes = readFileSync(tempDbPath)
       const containerMasterKey = Buffer.from(newRawKey)
@@ -780,9 +774,6 @@ async function doRotateVaultCredentials(newPassword: string): Promise<{ mnemonic
     throw new Error('Vault is not open')
   }
 
-  const kfHash = pendingKeyFileContents
-    ? hashKeyFile(Buffer.from(pendingKeyFileContents))
-    : undefined
   // Pack pending writes first: a failed rotation closes without packing.
   await doPackContainer()
 
@@ -793,7 +784,8 @@ async function doRotateVaultCredentials(newPassword: string): Promise<{ mnemonic
     kdfTier: currentMetadata.kdfInput.kdfTier
   }
   const { params: newKdfParams } = getArgon2Params(newKdfInput)
-  const newRawKey = deriveKey(newPassword, newSalt, newKdfParams, kfHash)
+  // Recovery never asks for the key file, so the vault leaves recovery without one.
+  const newRawKey = deriveKey(newPassword, newSalt, newKdfParams)
 
   const newHexBuf = Buffer.from(newRawKey)
   const newHex = newHexBuf.toString('hex')
@@ -810,10 +802,7 @@ async function doRotateVaultCredentials(newPassword: string): Promise<{ mnemonic
 
       await dbRun(db, 'BEGIN TRANSACTION')
       try {
-        const newHasKeyFile = pendingKeyFileContents !== null ? true : currentHasKeyFile
-        await dbRun(db, 'UPDATE vault_meta SET has_key_file = ? WHERE id = 1', [
-          newHasKeyFile ? 1 : 0
-        ])
+        await dbRun(db, 'UPDATE vault_meta SET has_key_file = 0 WHERE id = 1')
         await reencryptNotes(masterKey, newRawKey)
         await dbRun(db, 'COMMIT')
       } catch (txErr) {
@@ -823,17 +812,11 @@ async function doRotateVaultCredentials(newPassword: string): Promise<{ mnemonic
 
       await dbRun(db, 'PRAGMA wal_checkpoint(FULL)')
 
-      const newHasKeyFile = pendingKeyFileContents !== null ? true : currentHasKeyFile
       const mnemonic = generateMnemonic()
       const mnemonicKey = mnemonicToMasterKey(mnemonic)
-      const wrapKey = deriveRecoveryWrapKey(
-        mnemonicKey,
-        newHasKeyFile ? (pendingKeyFileContents ?? undefined) : undefined
-      )
+      const { ciphertext: recCt, nonce: recNonce } = encryptBytes(newRawKey, mnemonicKey)
       memzero(mnemonicKey)
-      const { ciphertext: recCt, nonce: recNonce } = encryptBytes(newRawKey, wrapKey)
       const newRecoveryBlob = Buffer.concat([Buffer.from(recNonce), Buffer.from(recCt)])
-      memzero(wrapKey)
 
       const dbBytes = readFileSync(tempDbPath)
       const containerMasterKey = Buffer.from(newRawKey)
@@ -851,11 +834,7 @@ async function doRotateVaultCredentials(newPassword: string): Promise<{ mnemonic
       } finally {
         memzero(containerMasterKey)
       }
-      currentHasKeyFile = newHasKeyFile
-      if (pendingKeyFileContents) {
-        memzero(pendingKeyFileContents)
-        pendingKeyFileContents = null
-      }
+      currentHasKeyFile = false
       commitRotatedContainer(currentVaultPath, containerBytes, newRawKey)
 
       return { mnemonic }
@@ -914,10 +893,6 @@ async function doCloseVault(skipPack = false): Promise<{ packFailed: boolean }> 
     } catch {
       /* ignore */
     }
-  }
-  if (pendingKeyFileContents) {
-    memzero(pendingKeyFileContents)
-    pendingKeyFileContents = null
   }
   if (masterKey) {
     freeSecureOrWipe(masterKey)
@@ -1022,7 +997,7 @@ async function doConfigureKeyFile(
 
       await dbRun(db, 'BEGIN TRANSACTION')
       try {
-        await dbRun(db, 'UPDATE vault_meta SET has_key_file = 1 WHERE id = 1')
+        await dbRun(db, 'UPDATE vault_meta SET has_key_file = 1, version = 2 WHERE id = 1')
         await reencryptNotes(masterKey, newRawKey)
         await dbRun(db, 'COMMIT')
       } catch (txErr) {
@@ -1034,11 +1009,9 @@ async function doConfigureKeyFile(
 
       const mnemonic = generateMnemonic()
       const mnemonicKey = mnemonicToMasterKey(mnemonic)
-      const wrapKey = deriveRecoveryWrapKey(mnemonicKey, keyFileContents)
+      const { ciphertext: recCt, nonce: recNonce } = encryptBytes(newRawKey, mnemonicKey)
       memzero(mnemonicKey)
-      const { ciphertext: recCt, nonce: recNonce } = encryptBytes(newRawKey, wrapKey)
       const newRecoveryBlob = Buffer.concat([Buffer.from(recNonce), Buffer.from(recCt)])
-      memzero(wrapKey)
 
       const dbBytes = readFileSync(tempDbPath)
       const containerMasterKey = Buffer.from(newRawKey)
@@ -1138,11 +1111,9 @@ async function doRemoveKeyFile(
 
       const mnemonic = generateMnemonic()
       const mnemonicKey = mnemonicToMasterKey(mnemonic)
-      const wrapKey = deriveRecoveryWrapKey(mnemonicKey, undefined)
+      const { ciphertext: recCt, nonce: recNonce } = encryptBytes(newRawKey, mnemonicKey)
       memzero(mnemonicKey)
-      const { ciphertext: recCt, nonce: recNonce } = encryptBytes(newRawKey, wrapKey)
       const newRecoveryBlob = Buffer.concat([Buffer.from(recNonce), Buffer.from(recCt)])
-      memzero(wrapKey)
 
       const dbBytes = readFileSync(tempDbPath)
       const containerMasterKey = Buffer.from(newRawKey)

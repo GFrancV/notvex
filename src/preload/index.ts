@@ -44,8 +44,7 @@ const api: NotvexAPI = {
       ipcRenderer.invoke('vault:change-kdf-level', kdfLevelId, pw, keyFileContents),
     open: (filePath, pw, keyFileContents) =>
       ipcRenderer.invoke('vault:open', filePath, pw, keyFileContents),
-    openWithRecovery: (filePath, m, keyFileContents) =>
-      ipcRenderer.invoke('vault:open-with-recovery', filePath, m, keyFileContents),
+    openWithRecovery: (filePath, m) => ipcRenderer.invoke('vault:open-with-recovery', filePath, m),
     changePassword: (cur, next, keyFileContents) =>
       ipcRenderer.invoke('vault:change-password', cur, next, keyFileContents),
     rotateCredentials: (pw) => ipcRenderer.invoke('vault:rotate-credentials', pw),
@@ -53,6 +52,7 @@ const api: NotvexAPI = {
       ipcRenderer.invoke('vault:regenerate-recovery-key', pw, keyFileContents),
     confirmRecoverySaved: () => ipcRenderer.invoke('vault:confirm-recovery-saved'),
     recoveryUnconfirmed: () => ipcRenderer.invoke('vault:recovery-unconfirmed'),
+    recoveryNeedsReissue: () => ipcRenderer.invoke('vault:recovery-needs-reissue'),
     close: (createPath) => ipcRenderer.invoke('vault:close', createPath),
     clearDecryptedContent: () => ipcRenderer.invoke('vault:clear-decrypted'),
     status: () => ipcRenderer.invoke('vault:status'),

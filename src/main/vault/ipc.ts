@@ -50,6 +50,7 @@ import {
   openVaultWithRecovery,
   packContainer,
   removeKeyFile,
+  recoveryKeyNeedsReissue,
   rotateVaultCredentials,
   withVaultLock
 } from './engine'
@@ -391,16 +392,14 @@ export function registerVaultHandlers(takePendingVault: () => PendingVault | nul
   })
 
   // The phrase path reads the file itself, so the pre-read bytes are not passed on
-  handle(
-    'vault:open-with-recovery',
-    (event, filePath: string, mnemonic: string, keyFileContents?: Uint8Array) =>
-      unlockVault(
-        'vault:open-with-recovery',
-        event.sender,
-        filePath,
-        keyFileContents,
-        (kf, _bytes, gate) => openVaultWithRecovery(filePath, mnemonic, kf, gate)
-      )
+  handle('vault:open-with-recovery', (event, filePath: string, mnemonic: string) =>
+    unlockVault(
+      'vault:open-with-recovery',
+      event.sender,
+      filePath,
+      undefined,
+      (_kf, _bytes, gate) => openVaultWithRecovery(filePath, mnemonic, gate)
+    )
   )
 
   handle(
@@ -471,6 +470,8 @@ export function registerVaultHandlers(takePendingVault: () => PendingVault | nul
     const vaultPath = getVaultPath()
     return ok(vaultPath ? isRecoveryUnconfirmed(vaultPath) : false)
   })
+
+  handle('vault:recovery-needs-reissue', async () => ok(await recoveryKeyNeedsReissue()))
 
   // createPath: a vault the user is about to create, so the next renderer opens Setup for it
   handle('vault:close', async (_e, createPath?: unknown) => {
