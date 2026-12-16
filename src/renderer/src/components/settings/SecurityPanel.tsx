@@ -20,12 +20,17 @@ import { usePrefsStore } from '@/store/prefs.store'
 import { describeKdfLevel, type KdfLevel } from '@shared/kdf-levels'
 import { ChangeKdfLevelPanel } from './ChangeKdfLevelPanel'
 import { ChangePasswordPanel } from './ChangePasswordPanel'
+import { RecoveryKeyPanel } from './RecoveryKeyPanel'
 import { KeyFilePanel, type KeyFileMode } from './KeyFilePanel'
 import { SettingRow, SettingsSection } from './SettingRow'
 
 type Subpage =
-  { kind: 'password' } | { kind: 'level' } | { kind: 'key-file'; mode: KeyFileMode } | null
-type RowButton = 'password' | 'level' | 'generate' | 'existing' | 'remove'
+  | { kind: 'password' }
+  | { kind: 'recovery-key' }
+  | { kind: 'level' }
+  | { kind: 'key-file'; mode: KeyFileMode }
+  | null
+type RowButton = 'password' | 'recovery-key' | 'level' | 'generate' | 'existing' | 'remove'
 
 // Radix unmounts an inactive tab, so switching tabs or closing Settings drops any open subpage.
 export function SecurityPanel({
@@ -97,6 +102,9 @@ export function SecurityPanel({
 
   if (subpage?.kind === 'password') {
     return <ChangePasswordPanel onBack={() => setSubpage(null)} onLockChange={onLockChange} />
+  }
+  if (subpage?.kind === 'recovery-key') {
+    return <RecoveryKeyPanel onBack={() => setSubpage(null)} onLockChange={onLockChange} />
   }
   if (subpage?.kind === 'level' && kdfLevel) {
     return (
@@ -229,6 +237,20 @@ export function SecurityPanel({
             onClick={() => openSubpage({ kind: 'password' }, 'password')}
           >
             Change password
+          </Button>
+        </SettingRow>
+
+        <SettingRow
+          label="Recovery key"
+          description="Generate a new one if the written copy is lost or someone may have seen it. The current one stops working."
+        >
+          <Button
+            variant="secondary"
+            size="sm"
+            autoFocus={returnsFocusTo('recovery-key')}
+            onClick={() => openSubpage({ kind: 'recovery-key' }, 'recovery-key')}
+          >
+            Generate new…
           </Button>
         </SettingRow>
 

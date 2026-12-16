@@ -255,6 +255,47 @@ describe('SecurityPanel: the encryption section', () => {
   })
 })
 
+describe('SecurityPanel: the recovery key row', () => {
+  it('shows a Recovery key row below Password, saying when to use it, with Generate new…', async () => {
+    await renderPanel()
+
+    const password = screen.getByText('Password')
+    const recoveryKey = screen.getByText('Recovery key')
+    expect(password.compareDocumentPosition(recoveryKey)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    expect(
+      screen.getByText(
+        'Generate a new one if the written copy is lost or someone may have seen it. The current one stops working.'
+      )
+    ).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Generate new…' })).toBeTruthy()
+  })
+
+  it('opens Generate new recovery key, asking only for the current password', async () => {
+    await renderPanel()
+
+    await click('Generate new…')
+
+    expect(screen.getByRole('heading', { name: 'Generate new recovery key' })).toBeTruthy()
+    expect(
+      screen.getByText(
+        'If your password may have been seen too, use Change password instead. It also generates a new recovery key.'
+      )
+    ).toBeTruthy()
+    expect(screen.getByLabelText('Current password')).toBeTruthy()
+    expect(screen.queryByLabelText('New password')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Generate new recovery key' })).toBeTruthy()
+  })
+
+  it('hands focus back to Generate new… on the way out', async () => {
+    await renderPanel()
+
+    await click('Generate new…')
+    fireEvent.click(screen.getByRole('button', { name: 'Security' }))
+
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Generate new…' }))
+  })
+})
+
 describe('SecurityPanel: the key file row', () => {
   it('shows a Configured badge on the key file label and offers Remove… when the vault has a key file', async () => {
     ipc.getHasKeyFile.mockResolvedValue({ success: true, data: true })
