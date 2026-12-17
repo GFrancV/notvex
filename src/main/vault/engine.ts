@@ -542,7 +542,8 @@ async function openSession(
   container: Container,
   masterKey: Uint8Array,
   credentialsProven: boolean,
-  onSchemaMigrationNeeded?: SchemaMigrationGate
+  onSchemaMigrationNeeded?: SchemaMigrationGate,
+  recoveryPublicKey?: Uint8Array
 ): Promise<VaultVersion | null> {
   const macKey = kdf(masterKey, 'file-mac')
   const trailerValid = verifyTrailer(fileBytes, macKey)
@@ -573,6 +574,11 @@ async function openSession(
       await closeDatabase(database).catch(() => {})
       unlinkQuietly(tmp)
       return null
+    }
+    // Whoever holds the master key can seal it to their own words; only the key stored inside
+    // the database names the words this vault was given.
+    if (recoveryPublicKey && !meta.recovery_public_key?.equals(recoveryPublicKey)) {
+      throw new Error('FILE_DAMAGED')
     }
 
     vault = {
@@ -669,9 +675,16 @@ export async function openVaultWithRecovery(
   const keyPair = recoveryKeyPair(mnemonic)
   const opened = openRecovery(container.recoveryField, keyPair)
   memzero(keyPair.privateKey)
+
   if (!opened) {
     releaseLock()
     return null
+  }
+  // A valid trailer only proves the master key; the sealed file id ties it to this header.
+  if (!opened.fileId.equals(container.fileId)) {
+    memzero(opened.masterKey)
+    releaseLock()
+    throw new Error('FILE_DAMAGED')
   }
 
   return openSession(
@@ -680,7 +693,8 @@ export async function openVaultWithRecovery(
     container,
     opened.masterKey,
     true,
-    onSchemaMigrationNeeded
+    onSchemaMigrationNeeded,
+    keyPair.publicKey
   )
 }
 
