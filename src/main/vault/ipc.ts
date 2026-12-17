@@ -415,7 +415,6 @@ export function registerVaultHandlers(takePendingVault: () => PendingVault | nul
           touchActivity()
           const kfContents = keyFileContents ? readKeyFileContents(keyFileContents) : undefined
           const result = await changePassword(currentPassword, newPassword, kfContents)
-          markIssuedRecoveryKey(getVaultPath()!)
           return ok(result)
         } catch (e) {
           await notifyIfRotationLocked()
@@ -521,7 +520,6 @@ export function registerVaultHandlers(takePendingVault: () => PendingVault | nul
           touchActivity()
           const kfContents = keyFileContents ? readKeyFileContents(keyFileContents) : undefined
           const result = await changePassword(password, password, kfContents, kdfLevelId)
-          markIssuedRecoveryKey(getVaultPath()!)
           return ok(result)
         } catch (e) {
           await notifyIfRotationLocked()
@@ -635,7 +633,6 @@ export function registerVaultHandlers(takePendingVault: () => PendingVault | nul
         touchActivity()
         const kfContents = readKeyFileContents(keyFileContents)
         const result = await configureKeyFile(password, kfContents)
-        markIssuedRecoveryKey(getVaultPath()!)
         recordVaultUsedNonFatal('vault:configure-key-file', getVaultPath()!)
         return ok(result)
       } catch (e) {
@@ -652,7 +649,6 @@ export function registerVaultHandlers(takePendingVault: () => PendingVault | nul
         touchActivity()
         const kfContents = readKeyFileContents(keyFileContents)
         const result = await removeKeyFile(password, kfContents)
-        markIssuedRecoveryKey(getVaultPath()!)
         recordVaultUsedNonFatal('vault:remove-key-file', getVaultPath()!)
         return ok(result)
       } catch (e) {
