@@ -98,6 +98,8 @@ export interface RotationCase {
     rotate: () => Promise<unknown>
     reopenWithOriginal: () => ReturnType<typeof openVault>
     reopenWithNew: () => ReturnType<typeof openVault>
+    // The vault's recovery words, which no credential change replaces.
+    words: string
   }>
 }
 
@@ -106,11 +108,12 @@ export const ROTATION_CASES: RotationCase[] = [
     name: 'changePassword',
     deriveKeyCalls: 2,
     prepare: async (vaultPath) => {
-      await createVault(vaultPath, ORIGINAL_PASSWORD)
+      const { mnemonic: words } = await createVault(vaultPath, ORIGINAL_PASSWORD)
       return {
         rotate: () => changePassword(ORIGINAL_PASSWORD, NEW_PASSWORD),
         reopenWithOriginal: () => openVault(vaultPath, ORIGINAL_PASSWORD),
-        reopenWithNew: () => openVault(vaultPath, NEW_PASSWORD)
+        reopenWithNew: () => openVault(vaultPath, NEW_PASSWORD),
+        words
       }
     }
   },
@@ -118,11 +121,12 @@ export const ROTATION_CASES: RotationCase[] = [
     name: 'rotateVaultCredentials',
     deriveKeyCalls: 1,
     prepare: async (vaultPath) => {
-      await createVault(vaultPath, ORIGINAL_PASSWORD)
+      const { mnemonic: words } = await createVault(vaultPath, ORIGINAL_PASSWORD)
       return {
         rotate: () => rotateVaultCredentials(NEW_PASSWORD),
         reopenWithOriginal: () => openVault(vaultPath, ORIGINAL_PASSWORD),
-        reopenWithNew: () => openVault(vaultPath, NEW_PASSWORD)
+        reopenWithNew: () => openVault(vaultPath, NEW_PASSWORD),
+        words
       }
     }
   },
@@ -130,12 +134,13 @@ export const ROTATION_CASES: RotationCase[] = [
     name: 'configureKeyFile',
     deriveKeyCalls: 2,
     prepare: async (vaultPath) => {
-      await createVault(vaultPath, ORIGINAL_PASSWORD)
+      const { mnemonic: words } = await createVault(vaultPath, ORIGINAL_PASSWORD)
       const keyFileContents = randomBytes(32)
       return {
         rotate: () => configureKeyFile(ORIGINAL_PASSWORD, keyFileContents),
         reopenWithOriginal: () => openVault(vaultPath, ORIGINAL_PASSWORD),
-        reopenWithNew: () => openVault(vaultPath, ORIGINAL_PASSWORD, keyFileContents)
+        reopenWithNew: () => openVault(vaultPath, ORIGINAL_PASSWORD, keyFileContents),
+        words
       }
     }
   },
@@ -143,14 +148,15 @@ export const ROTATION_CASES: RotationCase[] = [
     name: 'removeKeyFile',
     deriveKeyCalls: 2,
     prepare: async (vaultPath) => {
-      await createVault(vaultPath, ORIGINAL_PASSWORD)
+      const { mnemonic: words } = await createVault(vaultPath, ORIGINAL_PASSWORD)
       // removeKeyFile() requires a key file to already be configured.
       const keyFileContents = randomBytes(32)
       await configureKeyFile(ORIGINAL_PASSWORD, keyFileContents)
       return {
         rotate: () => removeKeyFile(ORIGINAL_PASSWORD, keyFileContents),
         reopenWithOriginal: () => openVault(vaultPath, ORIGINAL_PASSWORD, keyFileContents),
-        reopenWithNew: () => openVault(vaultPath, ORIGINAL_PASSWORD)
+        reopenWithNew: () => openVault(vaultPath, ORIGINAL_PASSWORD),
+        words
       }
     }
   }

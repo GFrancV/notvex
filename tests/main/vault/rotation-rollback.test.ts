@@ -339,11 +339,11 @@ describe('credential rotation rollback (issues #17, #23, #39)', () => {
   // The note is deliberately NOT synced first: the rollback closes without packing (see
   // rollbackCredentialRotation()), so this proves the rotation packed pending writes first.
   it.each(ROTATION_CASES)(
-    '$name(): keeps unsynced note content intact when a failure after the notes COMMIT rolls back',
+    '$name(): a failed write keeps the previous credentials, the same words and unsynced notes',
     async ({ prepare }) => {
       vaultDir = mkdtempSync(join(tmpdir(), 'notvex-test-'))
       const vaultPath = join(vaultDir, 'test.nvx')
-      const { rotate, reopenWithOriginal } = await prepare(vaultPath)
+      const { rotate, reopenWithOriginal, words } = await prepare(vaultPath)
       const note = await createNote(
         getDb(),
         { title: 'Unsynced', content: 'unsynced body' },
@@ -359,6 +359,8 @@ describe('credential rotation rollback (issues #17, #23, #39)', () => {
       expect(await reopenWithOriginal()).not.toBeNull()
       const reopened = await getNote(getDb(), note.id, getNoteKey())
       expect(reopened?.content).toBe('unsynced body')
+      await closeVault()
+      expect(await openVaultWithRecovery(vaultPath, words)).not.toBeNull()
     },
     90_000
   )

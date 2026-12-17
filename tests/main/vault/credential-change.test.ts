@@ -10,8 +10,11 @@ import {
   closeVault,
   configureKeyFile,
   createVault,
+  openVault,
   openVaultWithRecovery,
-  removeKeyFile
+  removeKeyFile,
+  replaceRecoveryKey,
+  rotateVaultCredentials
 } from '@main/vault/engine'
 
 const PASSWORD = 'correct horse battery staple'
@@ -62,4 +65,50 @@ describe('credential changes on a v2 vault', () => {
     },
     90_000
   )
+
+  // A level change keeps the password, and removing the key file leaves a key file that is now
+  // ignored, so only these two changes retire something the previous credentials needed.
+  it.each<[string, () => Promise<unknown>]>([
+    ['the previous password after a password change', () => changePassword(PASSWORD, NEW_PASSWORD)],
+    ['the password alone after adding a key file', () => configureKeyFile(PASSWORD, KEY_FILE)]
+  ])(
+    '%s no longer opens the vault',
+    async (_previous, change) => {
+      const { vaultPath } = await newVault()
+
+      await change()
+      await closeVault()
+      const withPrevious = await openVault(vaultPath, PASSWORD)
+
+      expect(withPrevious).toBeNull()
+    },
+    90_000
+  )
+
+  it('replacing the recovery key: the previous words stop opening the vault and the new ones open it', async () => {
+    const { vaultPath, mnemonic: previous } = await newVault()
+
+    const { mnemonic: replaced } = await replaceRecoveryKey(PASSWORD)
+    await closeVault()
+    const withPrevious = await openVaultWithRecovery(vaultPath, previous)
+    const withReplaced = await openVaultWithRecovery(vaultPath, replaced)
+
+    expect(withPrevious).toBeNull()
+    expect(withReplaced).not.toBeNull()
+  }, 90_000)
+
+  // The words alone gave full access, so whoever used them must leave with words of their own.
+  it('after opening with the words, setting a new password issues new words and the previous ones stop opening the vault', async () => {
+    const { vaultPath, mnemonic: previous } = await newVault()
+    await closeVault()
+    await openVaultWithRecovery(vaultPath, previous)
+
+    const { mnemonic: issued } = await rotateVaultCredentials(NEW_PASSWORD)
+    await closeVault()
+    const withPrevious = await openVaultWithRecovery(vaultPath, previous)
+    const withIssued = await openVaultWithRecovery(vaultPath, issued)
+
+    expect(withPrevious).toBeNull()
+    expect(withIssued).not.toBeNull()
+  }, 90_000)
 })
