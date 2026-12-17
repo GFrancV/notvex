@@ -653,6 +653,105 @@ function commitRotatedContainer(
   if (oldKey) freeSecureOrWipe(oldKey)
 }
 
+// Throws unless the current credentials open the vault. Pass the key file only if the vault has one.
+async function verifyCurrentCredentials(
+  password: string,
+  keyFileContents: Uint8Array | undefined
+): Promise<void> {
+  const auth = await authenticateVaultKey({
+    dbPath: tempDbPath!,
+    password,
+    metadata: currentMetadata!,
+    keyFileContents
+  })
+  if (!auth.valid) {
+    throw new Error('Incorrect password or key file')
+  }
+  memzero(auth.masterKey) // verified; the live masterKey is already in memory
+}
+
+// The body every credential change shares: a fresh salt, the vault re-keyed and its notes
+// re-encrypted under the new key, a new recovery key, and the container rewritten. The caller
+// holds withVaultLock, has packed pending writes and has verified whatever it requires.
+async function rotateMasterKey(params: {
+  newPassword: string
+  keyFileContents?: Uint8Array
+  kdfTier: number
+  metaUpdateSql: string
+  hasKeyFile: boolean
+}): Promise<{ mnemonic: string }> {
+  if (!isVaultOpen() || !db || !masterKey || !currentMetadata || !currentVaultPath || !tempDbPath) {
+    throw new Error('Vault is not open')
+  }
+
+  const kfHash = params.keyFileContents
+    ? hashKeyFile(Buffer.from(params.keyFileContents))
+    : undefined
+  const newSalt = Buffer.from(generateSalt())
+  const newKdfInput: KdfInputV1 = { version: 1, salt: newSalt, kdfTier: params.kdfTier }
+  const { params: newKdfParams } = getArgon2Params(newKdfInput)
+  const newRawKey = deriveKey(params.newPassword, newSalt, newKdfParams, kfHash)
+
+  const newHexBuf = Buffer.from(newRawKey)
+  const newHex = newHexBuf.toString('hex')
+  memzero(newHexBuf)
+
+  try {
+    try {
+      // Re-key in-place, inside the rollback try (see rollbackCredentialRotation()).
+      await new Promise<void>((resolve, reject) => {
+        db!.run(`PRAGMA rekey = "x'${newHex}'"`, (err: Error | null) =>
+          err ? reject(err) : resolve()
+        )
+      })
+
+      await dbRun(db, 'BEGIN TRANSACTION')
+      try {
+        await dbRun(db, params.metaUpdateSql)
+        await reencryptNotes(masterKey, newRawKey)
+        await dbRun(db, 'COMMIT')
+      } catch (txErr) {
+        await dbRun(db, 'ROLLBACK').catch(() => {})
+        throw txErr
+      }
+
+      await dbRun(db, 'PRAGMA wal_checkpoint(FULL)')
+
+      const mnemonic = generateMnemonic()
+      const mnemonicKey = mnemonicToMasterKey(mnemonic)
+      const { ciphertext: recCt, nonce: recNonce } = encryptBytes(newRawKey, mnemonicKey)
+      memzero(mnemonicKey)
+      const newRecoveryBlob = Buffer.concat([Buffer.from(recNonce), Buffer.from(recCt)])
+
+      const dbBytes = readFileSync(tempDbPath)
+      const containerMasterKey = Buffer.from(newRawKey)
+      let containerBytes: Buffer
+      try {
+        containerBytes = writeContainer({
+          masterKey: containerMasterKey,
+          salt: newSalt,
+          kdfTier: params.kdfTier,
+          recoveryBlob: newRecoveryBlob,
+          dbBytes,
+          existingVersionMin: currentMetadata.versionMin,
+          devBuild: currentMetadata.devBuild
+        })
+      } finally {
+        memzero(containerMasterKey)
+      }
+      currentHasKeyFile = params.hasKeyFile
+      commitRotatedContainer(currentVaultPath, containerBytes, newRawKey)
+
+      return { mnemonic }
+    } catch (err) {
+      await rollbackCredentialRotation(currentVaultPath)
+      throw err
+    }
+  } finally {
+    memzero(newRawKey) // no-op if storeKey() already zeroed it on the success path
+  }
+}
+
 export function changePassword(
   currentPassword: string,
   newPassword: string,
@@ -673,95 +772,19 @@ async function doChangePassword(
   // The same password means no new one is being chosen (a level change or a new recovery key), so
   // a vault whose password predates the length rule keeps working; authentication alone decides.
   if (newPassword !== currentPassword) requireNewPasswordLength(newPassword)
-  if (!isVaultOpen() || !db || !masterKey || !currentMetadata || !currentVaultPath || !tempDbPath) {
-    throw new Error('Vault is not open')
-  }
+  if (!isVaultOpen() || !currentMetadata) throw new Error('Vault is not open')
 
   // Pack pending writes first: a failed rotation closes without packing.
   await doPackContainer()
+  await verifyCurrentCredentials(currentPassword, currentHasKeyFile ? keyFileContents : undefined)
 
-  // Step 1 — verify current credentials. Pass key file only if the vault has one.
-  const auth = await authenticateVaultKey({
-    dbPath: tempDbPath,
-    password: currentPassword,
-    metadata: currentMetadata,
-    keyFileContents: currentHasKeyFile ? keyFileContents : undefined
+  return rotateMasterKey({
+    newPassword,
+    keyFileContents,
+    kdfTier: kdfTier ?? currentMetadata.kdfInput.kdfTier,
+    metaUpdateSql: 'UPDATE vault_meta SET version = 2 WHERE id = 1',
+    hasKeyFile: currentHasKeyFile
   })
-  if (!auth.valid) {
-    throw new Error('Incorrect password or key file')
-  }
-  memzero(auth.masterKey) // verified; the live masterKey is already in memory
-
-  // Step 2 — derive new key with a fresh salt, at the requested tier or else the current one
-  const newTier = kdfTier ?? currentMetadata.kdfInput.kdfTier
-  const kfHash = keyFileContents ? hashKeyFile(Buffer.from(keyFileContents)) : undefined
-  const newSalt = Buffer.from(generateSalt())
-  const newKdfInput: KdfInputV1 = {
-    version: 1,
-    salt: newSalt,
-    kdfTier: newTier
-  }
-  const { params: newKdfParams } = getArgon2Params(newKdfInput)
-  const newRawKey = deriveKey(newPassword, newSalt, newKdfParams, kfHash)
-
-  const newHexBuf = Buffer.from(newRawKey)
-  const newHex = newHexBuf.toString('hex')
-  memzero(newHexBuf)
-
-  try {
-    try {
-      // Step 3 — re-key in-place, inside the rollback try (see rollbackCredentialRotation()).
-      await new Promise<void>((resolve, reject) => {
-        db!.run(`PRAGMA rekey = "x'${newHex}'"`, (err: Error | null) =>
-          err ? reject(err) : resolve()
-        )
-      })
-
-      await dbRun(db, 'BEGIN TRANSACTION')
-      try {
-        await dbRun(db, 'UPDATE vault_meta SET version = 2 WHERE id = 1')
-        await reencryptNotes(masterKey, newRawKey)
-        await dbRun(db, 'COMMIT')
-      } catch (txErr) {
-        await dbRun(db, 'ROLLBACK').catch(() => {})
-        throw txErr
-      }
-
-      await dbRun(db, 'PRAGMA wal_checkpoint(FULL)')
-
-      // Generate new recovery blob wrapping the new key
-      const mnemonic = generateMnemonic()
-      const mnemonicKey = mnemonicToMasterKey(mnemonic)
-      const { ciphertext: recCt, nonce: recNonce } = encryptBytes(newRawKey, mnemonicKey)
-      memzero(mnemonicKey)
-      const newRecoveryBlob = Buffer.concat([Buffer.from(recNonce), Buffer.from(recCt)])
-
-      const dbBytes = readFileSync(tempDbPath)
-      const containerMasterKey = Buffer.from(newRawKey)
-      let containerBytes: Buffer
-      try {
-        containerBytes = writeContainer({
-          masterKey: containerMasterKey,
-          salt: newSalt,
-          kdfTier: newTier,
-          recoveryBlob: newRecoveryBlob,
-          dbBytes,
-          existingVersionMin: currentMetadata.versionMin,
-          devBuild: currentMetadata.devBuild
-        })
-      } finally {
-        memzero(containerMasterKey)
-      }
-      commitRotatedContainer(currentVaultPath, containerBytes, newRawKey)
-
-      return { mnemonic }
-    } catch (err) {
-      await rollbackCredentialRotation(currentVaultPath)
-      throw err
-    }
-  } finally {
-    memzero(newRawKey) // no-op if storeKey() already zeroed it on the success path
-  }
 }
 
 export function rotateVaultCredentials(newPassword: string): Promise<{ mnemonic: string }> {
@@ -770,81 +793,74 @@ export function rotateVaultCredentials(newPassword: string): Promise<{ mnemonic:
 
 async function doRotateVaultCredentials(newPassword: string): Promise<{ mnemonic: string }> {
   requireNewPasswordLength(newPassword)
-  if (!isVaultOpen() || !db || !masterKey || !currentMetadata || !currentVaultPath || !tempDbPath) {
-    throw new Error('Vault is not open')
-  }
+  if (!isVaultOpen() || !currentMetadata) throw new Error('Vault is not open')
 
   // Pack pending writes first: a failed rotation closes without packing.
   await doPackContainer()
 
-  const newSalt = Buffer.from(generateSalt())
-  const newKdfInput: KdfInputV1 = {
-    version: 1,
-    salt: newSalt,
-    kdfTier: currentMetadata.kdfInput.kdfTier
-  }
-  const { params: newKdfParams } = getArgon2Params(newKdfInput)
   // Recovery never asks for the key file, so the vault leaves recovery without one.
-  const newRawKey = deriveKey(newPassword, newSalt, newKdfParams)
+  return rotateMasterKey({
+    newPassword,
+    kdfTier: currentMetadata.kdfInput.kdfTier,
+    metaUpdateSql: 'UPDATE vault_meta SET has_key_file = 0 WHERE id = 1',
+    hasKeyFile: false
+  })
+}
 
-  const newHexBuf = Buffer.from(newRawKey)
-  const newHex = newHexBuf.toString('hex')
-  memzero(newHexBuf)
+// Add or change the key file on the open vault.
+export function configureKeyFile(
+  password: string,
+  keyFileContents: Uint8Array
+): Promise<{ mnemonic: string }> {
+  return withVaultLock(() => doConfigureKeyFile(password, keyFileContents))
+}
 
-  try {
-    try {
-      // Re-key in-place, inside the rollback try (see rollbackCredentialRotation()).
-      await new Promise<void>((resolve, reject) => {
-        db!.run(`PRAGMA rekey = "x'${newHex}'"`, (err: Error | null) =>
-          err ? reject(err) : resolve()
-        )
-      })
+async function doConfigureKeyFile(
+  password: string,
+  keyFileContents: Uint8Array
+): Promise<{ mnemonic: string }> {
+  if (!isVaultOpen() || !currentMetadata) throw new Error('Vault is not open')
 
-      await dbRun(db, 'BEGIN TRANSACTION')
-      try {
-        await dbRun(db, 'UPDATE vault_meta SET has_key_file = 0 WHERE id = 1')
-        await reencryptNotes(masterKey, newRawKey)
-        await dbRun(db, 'COMMIT')
-      } catch (txErr) {
-        await dbRun(db, 'ROLLBACK').catch(() => {})
-        throw txErr
-      }
+  // Pack pending writes first: a failed rotation closes without packing.
+  await doPackContainer()
+  await verifyCurrentCredentials(password, currentHasKeyFile ? keyFileContents : undefined)
 
-      await dbRun(db, 'PRAGMA wal_checkpoint(FULL)')
+  return rotateMasterKey({
+    newPassword: password,
+    keyFileContents,
+    kdfTier: currentMetadata.kdfInput.kdfTier,
+    metaUpdateSql: 'UPDATE vault_meta SET has_key_file = 1, version = 2 WHERE id = 1',
+    hasKeyFile: true
+  })
+}
 
-      const mnemonic = generateMnemonic()
-      const mnemonicKey = mnemonicToMasterKey(mnemonic)
-      const { ciphertext: recCt, nonce: recNonce } = encryptBytes(newRawKey, mnemonicKey)
-      memzero(mnemonicKey)
-      const newRecoveryBlob = Buffer.concat([Buffer.from(recNonce), Buffer.from(recCt)])
+// Remove the key file from the open vault. Requires the current password + key file.
+export function removeKeyFile(
+  password: string,
+  keyFileContents: Uint8Array
+): Promise<{ mnemonic: string }> {
+  return withVaultLock(() => doRemoveKeyFile(password, keyFileContents))
+}
 
-      const dbBytes = readFileSync(tempDbPath)
-      const containerMasterKey = Buffer.from(newRawKey)
-      let containerBytes: Buffer
-      try {
-        containerBytes = writeContainer({
-          masterKey: containerMasterKey,
-          salt: newSalt,
-          kdfTier: currentMetadata.kdfInput.kdfTier,
-          recoveryBlob: newRecoveryBlob,
-          dbBytes,
-          existingVersionMin: currentMetadata.versionMin,
-          devBuild: currentMetadata.devBuild
-        })
-      } finally {
-        memzero(containerMasterKey)
-      }
-      currentHasKeyFile = false
-      commitRotatedContainer(currentVaultPath, containerBytes, newRawKey)
-
-      return { mnemonic }
-    } catch (err) {
-      await rollbackCredentialRotation(currentVaultPath)
-      throw err
-    }
-  } finally {
-    memzero(newRawKey) // no-op if storeKey() already zeroed it on the success path
+async function doRemoveKeyFile(
+  password: string,
+  keyFileContents: Uint8Array
+): Promise<{ mnemonic: string }> {
+  if (!isVaultOpen() || !currentMetadata) throw new Error('Vault is not open')
+  if (!currentHasKeyFile) {
+    throw new Error('No key file is configured for this vault')
   }
+
+  // Pack pending writes first: a failed rotation closes without packing.
+  await doPackContainer()
+  await verifyCurrentCredentials(password, keyFileContents)
+
+  return rotateMasterKey({
+    newPassword: password,
+    kdfTier: currentMetadata.kdfInput.kdfTier,
+    metaUpdateSql: 'UPDATE vault_meta SET has_key_file = 0 WHERE id = 1',
+    hasKeyFile: false
+  })
 }
 
 // Repacks the .nvx container from the current temp DB without closing the session.
@@ -938,208 +954,5 @@ async function reencryptNotes(oldKey: Uint8Array, newKey: Uint8Array): Promise<v
         note.id
       ]
     )
-  }
-}
-
-// Add or change the key file on the open vault.
-export function configureKeyFile(
-  password: string,
-  keyFileContents: Uint8Array
-): Promise<{ mnemonic: string }> {
-  return withVaultLock(() => doConfigureKeyFile(password, keyFileContents))
-}
-
-async function doConfigureKeyFile(
-  password: string,
-  keyFileContents: Uint8Array
-): Promise<{ mnemonic: string }> {
-  if (!isVaultOpen() || !db || !masterKey || !currentMetadata || !currentVaultPath || !tempDbPath) {
-    throw new Error('Vault is not open')
-  }
-
-  // Pack pending writes first: a failed rotation closes without packing.
-  await doPackContainer()
-
-  // Verify current credentials. Pass current key file only if one is already configured.
-  const auth = await authenticateVaultKey({
-    dbPath: tempDbPath,
-    password,
-    metadata: currentMetadata,
-    keyFileContents: currentHasKeyFile ? keyFileContents : undefined
-  })
-  if (!auth.valid) {
-    throw new Error('Incorrect password or key file')
-  }
-  memzero(auth.masterKey)
-
-  const kfHash = hashKeyFile(Buffer.from(keyFileContents))
-  const newSalt = Buffer.from(generateSalt())
-  const newKdfInput: KdfInputV1 = {
-    version: 1,
-    salt: newSalt,
-    kdfTier: currentMetadata.kdfInput.kdfTier
-  }
-  const { params: newKdfParams } = getArgon2Params(newKdfInput)
-  const newRawKey = deriveKey(password, newSalt, newKdfParams, kfHash)
-
-  const newHexBuf = Buffer.from(newRawKey)
-  const newHex = newHexBuf.toString('hex')
-  memzero(newHexBuf)
-
-  try {
-    try {
-      // Re-key in-place, inside the rollback try (see rollbackCredentialRotation()).
-      await new Promise<void>((resolve, reject) => {
-        db!.run(`PRAGMA rekey = "x'${newHex}'"`, (err: Error | null) =>
-          err ? reject(err) : resolve()
-        )
-      })
-
-      await dbRun(db, 'BEGIN TRANSACTION')
-      try {
-        await dbRun(db, 'UPDATE vault_meta SET has_key_file = 1, version = 2 WHERE id = 1')
-        await reencryptNotes(masterKey, newRawKey)
-        await dbRun(db, 'COMMIT')
-      } catch (txErr) {
-        await dbRun(db, 'ROLLBACK').catch(() => {})
-        throw txErr
-      }
-
-      await dbRun(db, 'PRAGMA wal_checkpoint(FULL)')
-
-      const mnemonic = generateMnemonic()
-      const mnemonicKey = mnemonicToMasterKey(mnemonic)
-      const { ciphertext: recCt, nonce: recNonce } = encryptBytes(newRawKey, mnemonicKey)
-      memzero(mnemonicKey)
-      const newRecoveryBlob = Buffer.concat([Buffer.from(recNonce), Buffer.from(recCt)])
-
-      const dbBytes = readFileSync(tempDbPath)
-      const containerMasterKey = Buffer.from(newRawKey)
-      let containerBytes: Buffer
-      try {
-        containerBytes = writeContainer({
-          masterKey: containerMasterKey,
-          salt: newSalt,
-          kdfTier: currentMetadata.kdfInput.kdfTier,
-          recoveryBlob: newRecoveryBlob,
-          dbBytes,
-          existingVersionMin: currentMetadata.versionMin,
-          devBuild: currentMetadata.devBuild
-        })
-      } finally {
-        memzero(containerMasterKey)
-      }
-      currentHasKeyFile = true
-      commitRotatedContainer(currentVaultPath, containerBytes, newRawKey)
-
-      return { mnemonic }
-    } catch (err) {
-      await rollbackCredentialRotation(currentVaultPath)
-      throw err
-    }
-  } finally {
-    memzero(newRawKey) // no-op if storeKey() already zeroed it on the success path
-  }
-}
-
-// Remove the key file from the open vault. Requires the current password + key file.
-export function removeKeyFile(
-  password: string,
-  keyFileContents: Uint8Array
-): Promise<{ mnemonic: string }> {
-  return withVaultLock(() => doRemoveKeyFile(password, keyFileContents))
-}
-
-async function doRemoveKeyFile(
-  password: string,
-  keyFileContents: Uint8Array
-): Promise<{ mnemonic: string }> {
-  if (!isVaultOpen() || !db || !masterKey || !currentMetadata || !currentVaultPath || !tempDbPath) {
-    throw new Error('Vault is not open')
-  }
-  if (!currentHasKeyFile) {
-    throw new Error('No key file is configured for this vault')
-  }
-
-  // Pack pending writes first: a failed rotation closes without packing.
-  await doPackContainer()
-
-  const auth = await authenticateVaultKey({
-    dbPath: tempDbPath,
-    password,
-    metadata: currentMetadata,
-    keyFileContents
-  })
-  if (!auth.valid) {
-    throw new Error('Incorrect password or key file')
-  }
-  memzero(auth.masterKey)
-
-  const newSalt = Buffer.from(generateSalt())
-  const newKdfInput: KdfInputV1 = {
-    version: 1,
-    salt: newSalt,
-    kdfTier: currentMetadata.kdfInput.kdfTier
-  }
-  const { params: newKdfParams } = getArgon2Params(newKdfInput)
-  const newRawKey = deriveKey(password, newSalt, newKdfParams)
-
-  const newHexBuf = Buffer.from(newRawKey)
-  const newHex = newHexBuf.toString('hex')
-  memzero(newHexBuf)
-
-  try {
-    try {
-      // Re-key in-place, inside the rollback try (see rollbackCredentialRotation()).
-      await new Promise<void>((resolve, reject) => {
-        db!.run(`PRAGMA rekey = "x'${newHex}'"`, (err: Error | null) =>
-          err ? reject(err) : resolve()
-        )
-      })
-
-      await dbRun(db, 'BEGIN TRANSACTION')
-      try {
-        await dbRun(db, 'UPDATE vault_meta SET has_key_file = 0 WHERE id = 1')
-        await reencryptNotes(masterKey, newRawKey)
-        await dbRun(db, 'COMMIT')
-      } catch (txErr) {
-        await dbRun(db, 'ROLLBACK').catch(() => {})
-        throw txErr
-      }
-
-      await dbRun(db, 'PRAGMA wal_checkpoint(FULL)')
-
-      const mnemonic = generateMnemonic()
-      const mnemonicKey = mnemonicToMasterKey(mnemonic)
-      const { ciphertext: recCt, nonce: recNonce } = encryptBytes(newRawKey, mnemonicKey)
-      memzero(mnemonicKey)
-      const newRecoveryBlob = Buffer.concat([Buffer.from(recNonce), Buffer.from(recCt)])
-
-      const dbBytes = readFileSync(tempDbPath)
-      const containerMasterKey = Buffer.from(newRawKey)
-      let containerBytes: Buffer
-      try {
-        containerBytes = writeContainer({
-          masterKey: containerMasterKey,
-          salt: newSalt,
-          kdfTier: currentMetadata.kdfInput.kdfTier,
-          recoveryBlob: newRecoveryBlob,
-          dbBytes,
-          existingVersionMin: currentMetadata.versionMin,
-          devBuild: currentMetadata.devBuild
-        })
-      } finally {
-        memzero(containerMasterKey)
-      }
-      currentHasKeyFile = false
-      commitRotatedContainer(currentVaultPath, containerBytes, newRawKey)
-
-      return { mnemonic }
-    } catch (err) {
-      await rollbackCredentialRotation(currentVaultPath)
-      throw err
-    }
-  } finally {
-    memzero(newRawKey) // no-op if storeKey() already zeroed it on the success path
   }
 }
