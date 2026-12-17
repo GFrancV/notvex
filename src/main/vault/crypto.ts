@@ -160,6 +160,40 @@ export function memzero(buf: Uint8Array): void {
   }
 }
 
+/**
+ * Domain-separated subkey: keyed BLAKE2b-256 over "nvx2/" ‖ context ‖ 0x00 ‖ each part prefixed
+ * by its u32le length, so no two different part lists hash the same bytes.
+ * @example kdf(masterKey, 'sqlcipher') // the database key
+ * @returns 32 bytes the caller must memzero
+ */
+export function kdf(key: Uint8Array, context: string, ...parts: Uint8Array[]): Uint8Array {
+  assertReady()
+  const chunks: Buffer[] = [Buffer.from(`nvx2/${context}\0`)]
+  for (const part of parts) {
+    const length = Buffer.alloc(4)
+    length.writeUInt32LE(part.length, 0)
+    chunks.push(length, Buffer.from(part.buffer, part.byteOffset, part.byteLength))
+  }
+  const message = Buffer.concat(chunks)
+  const out = sodium.crypto_generichash(32, message, key)
+  sodium.memzero(message)
+  return out
+}
+
+const KEY_FILE_HASH_KEY = Buffer.from('nvx2-keyfile')
+
+// BLAKE2b-256(key="nvx2-keyfile", u64le(length) ‖ contents) over what readKeyFileContents() kept.
+// The caller must memzero the result.
+export function keyFileSecret(contents: Uint8Array): Uint8Array {
+  assertReady()
+  const length = Buffer.alloc(8)
+  length.writeBigUInt64LE(BigInt(contents.byteLength), 0)
+  const state = sodium.crypto_generichash_init(KEY_FILE_HASH_KEY, 32)
+  sodium.crypto_generichash_update(state, length)
+  sodium.crypto_generichash_update(state, contents)
+  return sodium.crypto_generichash_final(state, 32)
+}
+
 // Returns BLAKE2b-256(headerBytes, key=BLAKE2b-256(masterKey, key=context)).
 // The domain-separated subkey ensures the header HMAC key is distinct from the SQLCipher key.
 export function computeHeaderHmac(headerBytes: Buffer, masterKey: Buffer): Buffer {
