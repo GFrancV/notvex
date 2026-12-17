@@ -39,7 +39,10 @@ vi.mock('@main/vault/backups', () => ({ ensureVaultBackupDir: vi.fn() }))
 const PASSWORD = 'correct horse battery staple'
 const TRAILER_BYTES = 32
 // Offsets in the cleartext head: magic 4, version 4, salt 16, KDF tier 1, build kind 1, file id 16.
+const VERSION_MAJ_OFFSET = 4
+const VERSION_MIN_OFFSET = 6
 const SALT_OFFSET = 8
+const KDF_TIER_OFFSET = 24
 const BUILD_KIND_OFFSET = 25
 const FILE_ID_OFFSET = 26
 
@@ -106,6 +109,33 @@ describe('vault:open on a v2 vault', () => {
 
       expect(result).toEqual({ success: true, data: null })
       expect(readFileSync(vaultPath).equals(altered)).toBe(true)
+    },
+    60_000
+  )
+
+  it.each([
+    ['format major version', VERSION_MAJ_OFFSET, 3],
+    ['format minor version', VERSION_MIN_OFFSET, 1],
+    ['KDF tier', KDF_TIER_OFFSET, 0xff],
+    ['build kind', BUILD_KIND_OFFSET, 2]
+  ])(
+    'asks to update Notvex when the %s is one it does not know, and writes nothing',
+    async (field, offset, value) => {
+      const vaultPath = join(vaultDir, `unknown-${field.replaceAll(' ', '-')}.nvx`)
+      await createVault(vaultPath, PASSWORD)
+      await closeVault()
+      const newer = readFileSync(vaultPath)
+      newer[offset] = value
+      writeFileSync(vaultPath, newer)
+
+      const result = await invoke('vault:open', vaultPath, PASSWORD)
+
+      expect(result).toEqual({
+        success: false,
+        error:
+          'This vault was created using a newer version of Notvex. Please update the app to open it.'
+      })
+      expect(readFileSync(vaultPath).equals(newer)).toBe(true)
     },
     60_000
   )

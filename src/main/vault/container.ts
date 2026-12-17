@@ -107,6 +107,7 @@ export function readContainer(fileBytes: Buffer): Container {
   if (versionMaj > CURRENT_VERSION_MAJ) throw new Error('VERSION_TOO_NEW')
   if (versionMaj === 1) throw new Error('VAULT_FORMAT_V1')
   if (versionMaj !== CURRENT_VERSION_MAJ) throw new Error('UNSUPPORTED_VERSION')
+  if (fileBytes.readUInt16LE(6) > CURRENT_VERSION_MIN) throw new Error('VERSION_TOO_NEW')
   if (fileBytes.length < DB_OFFSET + MAC_BYTES) throw new Error('FILE_DAMAGED')
 
   // A value this build doesn't know can only come from a newer one, never a reason to guess.
