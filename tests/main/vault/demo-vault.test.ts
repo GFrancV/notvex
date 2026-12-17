@@ -6,13 +6,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 
 import { listNotes, listTags } from '@main/vault/db/queries'
 import { readContainer } from '@main/vault/container'
-import {
-  closeVault,
-  getDb,
-  getMasterKey,
-  openVault,
-  openVaultWithRecovery
-} from '@main/vault/engine'
+import { closeVault, getDb, getNoteKey, openVault, openVaultWithRecovery } from '@main/vault/engine'
 
 import { generateVault } from '../../../scripts/lib/demo-vault'
 
@@ -38,19 +32,19 @@ describe('generated demo vault', () => {
   })
 
   it('generates a dev vault that opens with the demo password and holds 28 notes and 12 tags', async () => {
-    expect(readContainer(readFileSync(vaultPath)).devBuild).toBe(true)
+    expect(readContainer(readFileSync(vaultPath)).buildKind).toBe('development')
     expect(await openVault(vaultPath, DEMO_PASSWORD)).not.toBeNull()
 
-    const live = await listNotes(getDb(), getMasterKey())
-    const trashed = await listNotes(getDb(), getMasterKey(), { trashed: true })
+    const live = await listNotes(getDb(), getNoteKey())
+    const trashed = await listNotes(getDb(), getNoteKey(), { trashed: true })
     expect(live.length + trashed.length).toBe(28)
     expect(await listTags(getDb())).toHaveLength(12)
   }, 90_000)
 
   it('keeps the pinned and trashed notes with dates in the past', async () => {
     await openVault(vaultPath, DEMO_PASSWORD)
-    const live = await listNotes(getDb(), getMasterKey())
-    const trashed = await listNotes(getDb(), getMasterKey(), { trashed: true })
+    const live = await listNotes(getDb(), getNoteKey())
+    const trashed = await listNotes(getDb(), getNoteKey(), { trashed: true })
     const pinned = live.filter((note) => note.isPinned)
     const yesterday = Date.now() - 24 * 60 * 60 * 1000
 

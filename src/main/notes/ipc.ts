@@ -23,7 +23,7 @@ import { fail, handle, ok, readFully, requireVault } from '../ipc/core'
 import { logError } from '../log/log'
 import { getPref } from '../prefs/prefs'
 import { memzero } from '../vault/crypto'
-import { getDb, getMasterKey, withVaultLock } from '../vault/engine'
+import { getDb, getNoteKey, withVaultLock } from '../vault/engine'
 import { dedupeName, parseMarkdownFile, serializeNote, toSafeFilename } from './markdown-io'
 
 // Exported files are plaintext: on Linux and macOS the default 0644 would let other local
@@ -106,25 +106,25 @@ export function registerNotesHandlers({
   handle('notes:create', async (_e, input: CreateNoteInput) => {
     requireVault()
     touchActivity()
-    return ok(await withVaultLock(() => createNote(getDb(), input, getMasterKey())))
+    return ok(await withVaultLock(() => createNote(getDb(), input, getNoteKey())))
   })
 
   handle('notes:get', async (_e, id: string) => {
     requireVault()
     touchActivity()
-    return ok(await withVaultLock(() => getNote(getDb(), id, getMasterKey())))
+    return ok(await withVaultLock(() => getNote(getDb(), id, getNoteKey())))
   })
 
   handle('notes:list', async (_e, filter: NoteFilter = {}) => {
     requireVault()
     touchActivity()
-    return ok(await withVaultLock(() => listNotes(getDb(), getMasterKey(), filter)))
+    return ok(await withVaultLock(() => listNotes(getDb(), getNoteKey(), filter)))
   })
 
   handle('notes:update', async (_e, id: string, patch: NotePatch) => {
     requireVault()
     touchActivity()
-    await withVaultLock(() => updateNote(getDb(), id, patch, getMasterKey()))
+    await withVaultLock(() => updateNote(getDb(), id, patch, getNoteKey()))
     return ok(null)
   })
 
@@ -133,7 +133,7 @@ export function registerNotesHandlers({
   handle('notes:duplicate', async (_e, id: string) => {
     requireVault()
     touchActivity()
-    return ok(await withVaultLock(() => duplicateNote(getDb(), id, getMasterKey())))
+    return ok(await withVaultLock(() => duplicateNote(getDb(), id, getNoteKey())))
   })
 
   handle('notes:trash', async (_e, id: string) => {
@@ -178,7 +178,7 @@ export function registerNotesHandlers({
     requireVault()
     touchActivity()
     // Only the title before the dialog: the content isn't decrypted while it waits on the user.
-    const title = await withVaultLock(() => getNoteTitle(getDb(), noteId, getMasterKey()))
+    const title = await withVaultLock(() => getNoteTitle(getDb(), noteId, getNoteKey()))
     if (title === null) return fail('Note not found')
 
     // Outside the vault lock: an open dialog must not hold up the periodic sync or a lock.
@@ -195,7 +195,7 @@ export function registerNotesHandlers({
     // A lock while the dialog was open means the user may have walked away: don't write.
     requireVault()
     // Re-read from whatever vault is open now; another one may have been unlocked meanwhile.
-    const note = await withVaultLock(() => getNote(getDb(), noteId, getMasterKey()))
+    const note = await withVaultLock(() => getNote(getDb(), noteId, getNoteKey()))
     if (!note) return fail('Note not found')
 
     const bytes = toMarkdownBytes(note)
@@ -228,11 +228,11 @@ export function registerNotesHandlers({
     // One note decrypted at a time. Exporting holds the vault lock, but it's a one-off action
     // the user is waiting on.
     return await withVaultLock(async () => {
-      const ids = (await listNotes(getDb(), getMasterKey(), { trashed: false })).map((n) => n.id)
+      const ids = (await listNotes(getDb(), getNoteKey(), { trashed: false })).map((n) => n.id)
       const used = new Set<string>()
       let written = 0
       for (const id of ids) {
-        const note = await getNote(getDb(), id, getMasterKey())
+        const note = await getNote(getDb(), id, getNoteKey())
         if (!note) continue
         const bytes = toMarkdownBytes(note)
         try {
@@ -270,7 +270,7 @@ export function registerNotesHandlers({
     // importNotes reads each file inside its transaction, so this holds the vault lock for the
     // whole import; it's a one-off action the user is waiting on.
     const result = await withVaultLock(() =>
-      importNotes(getDb(), filePaths, getMasterKey(), readImportFile)
+      importNotes(getDb(), filePaths, getNoteKey(), readImportFile)
     )
     return ok(result)
   })

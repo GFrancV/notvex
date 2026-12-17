@@ -18,8 +18,7 @@ import {
   forceNextDbRunToFail,
   expectNewRawKeyZeroed,
   expectNewRawKeyCopiesZeroed,
-  expectNewRawKeyZeroedTwice,
-  expectVerifyKeyMemzeroed
+  expectZeroedByReference
 } from './helpers'
 
 // Pass-through spies: tests capture the exact buffer a rotation derives and prove that
@@ -59,8 +58,9 @@ describe('master key zeroing on vault creation and credential rotation (issues #
 
       expect(deriveKeySpy).toHaveBeenCalledTimes(1)
       const rawKeyRef = deriveKeySpy.mock.results[0].value as Uint8Array
-      // Only the writeContainer masterKey copy: applyKey must not copy the key at all.
-      expectNewRawKeyCopiesZeroed(bufferFromSpy, rawKeyRef, 1)
+      // Every key is derived from the password-derived key, never copied from it.
+      expectNewRawKeyCopiesZeroed(bufferFromSpy, rawKeyRef, 0)
+      expectZeroedByReference(vi.mocked(memzero), rawKeyRef)
     } finally {
       bufferFromSpy.mockRestore()
     }
@@ -78,7 +78,7 @@ describe('master key zeroing on vault creation and credential rotation (issues #
       'simulated rekey failure'
     )
 
-    // No authenticateVaultKey() step here: the only deriveKey() call is newRawKey.
+    // No verification step here: the only deriveKey() call is newRawKey.
     const deriveKeySpy = vi.mocked(deriveKey)
     const memzeroSpy = vi.mocked(memzero)
     deriveKeySpy.mockClear()
@@ -141,10 +141,10 @@ describe('master key zeroing on vault creation and credential rotation (issues #
         rotateVaultCredentials('a different correct horse battery staple')
       ).resolves.toMatchObject({ mnemonic: expect.any(String) })
 
-      // No authenticateVaultKey() step here: the only deriveKey() call is newRawKey.
+      // No verification step here: the only deriveKey() call is newRawKey.
       const newRawKeyRef = deriveKeySpy.mock.results[0].value as Uint8Array
-      expectNewRawKeyCopiesZeroed(bufferFromSpy, newRawKeyRef, 2)
-      expectNewRawKeyZeroedTwice(memzeroSpy, newRawKeyRef)
+      expectNewRawKeyCopiesZeroed(bufferFromSpy, newRawKeyRef, 0)
+      expectZeroedByReference(memzeroSpy, newRawKeyRef)
     } finally {
       bufferFromSpy.mockRestore()
     }
@@ -175,7 +175,7 @@ describe('master key zeroing on vault creation and credential rotation (issues #
       runSpy.mockRestore()
     }
 
-    // Call 1 = authenticateVaultKey()'s verification derive; call 2 = newRawKey.
+    // Call 1 = the current credentials' verification derive; call 2 = newRawKey.
     expectNewRawKeyZeroed(deriveKeySpy, memzeroSpy, 2)
   }, 90_000)
 
@@ -225,11 +225,11 @@ describe('master key zeroing on vault creation and credential rotation (issues #
         changePassword(originalPassword, 'a different correct horse battery staple')
       ).resolves.toMatchObject({ mnemonic: expect.any(String) })
 
-      // Call 1 = authenticateVaultKey()'s verification derive; call 2 = newRawKey.
+      // Call 1 = the current credentials' verification derive; call 2 = newRawKey.
       const newRawKeyRef = deriveKeySpy.mock.results[1].value as Uint8Array
-      expectNewRawKeyCopiesZeroed(bufferFromSpy, newRawKeyRef, 2)
-      expectNewRawKeyZeroedTwice(memzeroSpy, newRawKeyRef)
-      expectVerifyKeyMemzeroed(bufferFromSpy, deriveKeySpy.mock.results[0].value, memzeroSpy)
+      expectNewRawKeyCopiesZeroed(bufferFromSpy, newRawKeyRef, 0)
+      expectZeroedByReference(memzeroSpy, newRawKeyRef)
+      expectZeroedByReference(memzeroSpy, deriveKeySpy.mock.results[0].value)
     } finally {
       bufferFromSpy.mockRestore()
     }
@@ -261,7 +261,7 @@ describe('master key zeroing on vault creation and credential rotation (issues #
       runSpy.mockRestore()
     }
 
-    // Call 1 = authenticateVaultKey()'s verification derive; call 2 = newRawKey.
+    // Call 1 = the current credentials' verification derive; call 2 = newRawKey.
     expectNewRawKeyZeroed(deriveKeySpy, memzeroSpy, 2)
   }, 90_000)
 
@@ -313,11 +313,11 @@ describe('master key zeroing on vault creation and credential rotation (issues #
         mnemonic: expect.any(String)
       })
 
-      // Call 1 = authenticateVaultKey()'s verification derive; call 2 = newRawKey.
+      // Call 1 = the current credentials' verification derive; call 2 = newRawKey.
       const newRawKeyRef = deriveKeySpy.mock.results[1].value as Uint8Array
-      expectNewRawKeyCopiesZeroed(bufferFromSpy, newRawKeyRef, 2)
-      expectNewRawKeyZeroedTwice(memzeroSpy, newRawKeyRef)
-      expectVerifyKeyMemzeroed(bufferFromSpy, deriveKeySpy.mock.results[0].value, memzeroSpy)
+      expectNewRawKeyCopiesZeroed(bufferFromSpy, newRawKeyRef, 0)
+      expectZeroedByReference(memzeroSpy, newRawKeyRef)
+      expectZeroedByReference(memzeroSpy, deriveKeySpy.mock.results[0].value)
     } finally {
       bufferFromSpy.mockRestore()
     }
@@ -352,7 +352,7 @@ describe('master key zeroing on vault creation and credential rotation (issues #
       runSpy.mockRestore()
     }
 
-    // Call 1 = authenticateVaultKey()'s verification derive; call 2 = newRawKey.
+    // Call 1 = the current credentials' verification derive; call 2 = newRawKey.
     expectNewRawKeyZeroed(deriveKeySpy, memzeroSpy, 2)
   }, 90_000)
 
@@ -408,18 +408,18 @@ describe('master key zeroing on vault creation and credential rotation (issues #
         mnemonic: expect.any(String)
       })
 
-      // Call 1 = authenticateVaultKey()'s verification derive; call 2 = newRawKey.
+      // Call 1 = the current credentials' verification derive; call 2 = newRawKey.
       const newRawKeyRef = deriveKeySpy.mock.results[1].value as Uint8Array
-      expectNewRawKeyCopiesZeroed(bufferFromSpy, newRawKeyRef, 2)
-      expectNewRawKeyZeroedTwice(memzeroSpy, newRawKeyRef)
-      expectVerifyKeyMemzeroed(bufferFromSpy, deriveKeySpy.mock.results[0].value, memzeroSpy)
+      expectNewRawKeyCopiesZeroed(bufferFromSpy, newRawKeyRef, 0)
+      expectZeroedByReference(memzeroSpy, newRawKeyRef)
+      expectZeroedByReference(memzeroSpy, deriveKeySpy.mock.results[0].value)
     } finally {
       bufferFromSpy.mockRestore()
     }
   }, 90_000)
 
   it('changePassword(): rejects a wrong current password and zeroes the verify key via memzero (issue #40)', async () => {
-    // Covers authenticateVaultKey()'s HMAC-mismatch branch.
+    // Covers the verification's wrong-password branch.
     vaultDir = mkdtempSync(join(tmpdir(), 'notvex-test-'))
     const vaultPath = join(vaultDir, 'test.nvx')
 
@@ -438,7 +438,7 @@ describe('master key zeroing on vault creation and credential rotation (issues #
 
       // Only the verification derive runs; it never reaches newRawKey.
       expect(deriveKeySpy).toHaveBeenCalledTimes(1)
-      expectVerifyKeyMemzeroed(bufferFromSpy, deriveKeySpy.mock.results[0].value, memzeroSpy)
+      expectZeroedByReference(memzeroSpy, deriveKeySpy.mock.results[0].value)
     } finally {
       bufferFromSpy.mockRestore()
     }

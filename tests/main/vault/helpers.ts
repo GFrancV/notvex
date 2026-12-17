@@ -8,8 +8,8 @@ import sqlcipher from '@journeyapps/sqlcipher'
 import { expect, vi, type Mock } from 'vitest'
 
 import { dbAll } from '@main/vault/db/queries'
-import { readContainer } from '@main/vault/container'
-import { decryptField, deriveKey, memzero } from '@main/vault/crypto'
+import { openParams, readContainer } from '@main/vault/container'
+import { decryptField, deriveKey, getArgon2Params, kdf, memzero } from '@main/vault/crypto'
 import {
   changePassword,
   configureKeyFile,
@@ -27,17 +27,34 @@ interface RawNoteRow {
 }
 
 // Reads note titles straight from the packed .nvx on disk, independent of the live session
-// (which would see notes that never reached the file).
+// (which would see notes that never reached the file). Derives the keys from the password
+// alone, so it reads only vaults without a key file.
 export async function readNoteTitlesFromPackedContainer(
   vaultPath: string,
-  masterKey: Uint8Array
+  password: string
 ): Promise<Map<string, string>> {
   const fileBytes = readFileSync(vaultPath)
-  const metadata = readContainer(fileBytes)
+  const container = readContainer(fileBytes)
+  const { params } = getArgon2Params({
+    version: 1,
+    salt: container.salt,
+    kdfTier: container.kdfTier
+  })
+  const passwordDerived = deriveKey(password, container.salt, params)
+  const vaultParams = openParams(container, kdf(passwordDerived, 'params'))
+  if (!vaultParams) throw new Error('wrong password for the packed container')
+  const masterKey = kdf(
+    passwordDerived,
+    'mk',
+    container.fileId,
+    Uint8Array.of(vaultParams.factorTypes)
+  )
+  const dbKey = kdf(masterKey, 'sqlcipher')
+  const noteKey = kdf(masterKey, 'note-aead')
   const dbPath = join(tmpdir(), `notvex_test_read_${randomBytes(8).toString('hex')}.db`)
-  writeFileSync(dbPath, fileBytes.subarray(metadata.dbOffset))
+  writeFileSync(dbPath, container.dbBytes)
 
-  const hex = Buffer.from(masterKey).toString('hex')
+  const hex = Buffer.from(dbKey).toString('hex')
   const db = await new Promise<sqlite3.Database>((resolve, reject) => {
     const database = new sqlcipher.Database(dbPath, (err) =>
       err ? reject(err) : resolve(database)
@@ -53,7 +70,7 @@ export async function readNoteTitlesFromPackedContainer(
     for (const row of rows) {
       titles.set(
         row.id,
-        decryptField(new Uint8Array(row.title), new Uint8Array(row.title_iv), masterKey)
+        decryptField(new Uint8Array(row.title), new Uint8Array(row.title_iv), noteKey)
       )
     }
     return titles
@@ -75,7 +92,7 @@ export const NEW_PASSWORD = 'a different correct horse battery staple'
 export interface RotationCase {
   name: string
   // deriveKey() calls the rotation itself makes; the last one is newRawKey
-  // (authenticateVaultKey() derives once first, except in rotateVaultCredentials).
+  // (verifying the current credentials derives once first, except in rotateVaultCredentials).
   deriveKeyCalls: number
   prepare: (vaultPath: string) => Promise<{
     rotate: () => Promise<unknown>
@@ -162,8 +179,8 @@ export function forceNextDbRunToFail(
 
 // Asserts the `expectedDeriveCalls`-th deriveKey() result (newRawKey) is all zero and went
 // through memzero() by reference. Coupling: newRawKey is picked by call ordinal, so a deriveKey()
-// call added or reordered ahead of it makes this silently check authenticateVaultKey()'s
-// buffer instead. Re-check the ordinals when those call sites change.
+// call added or reordered ahead of it makes this silently check the verification's buffer
+// instead. Re-check the ordinals when those call sites change.
 export function expectNewRawKeyZeroed(
   deriveKeySpy: Mock<typeof deriveKey>,
   memzeroSpy: Mock<typeof memzero>,
@@ -176,8 +193,9 @@ export function expectNewRawKeyZeroed(
   expect(memzeroSpy.mock.calls.some(([buf]) => buf === newRawKeyRef)).toBe(true)
 }
 
-// Finds every Buffer.from(newRawKey) copy by reference, pins how many there are (a rotation
-// makes two: newHex source, writeContainer masterKey) and asserts each is zeroed.
+// Finds every Buffer.from(newRawKey) copy by reference, pins how many there are (none: every
+// key is derived from it, and SQLCipher's hex comes from a view of the database key) and asserts
+// each is zeroed.
 export function expectNewRawKeyCopiesZeroed(
   bufferFromSpy: ReturnType<typeof vi.spyOn>,
   newRawKeyRef: Uint8Array,
@@ -195,24 +213,10 @@ export function expectNewRawKeyCopiesZeroed(
   }
 }
 
-// Success path: storeKey() and the outer finally both zero newRawKey; the second is a no-op.
-export function expectNewRawKeyZeroedTwice(
-  memzeroSpy: Mock<typeof memzero>,
-  newRawKeyRef: Uint8Array
-): void {
-  expect(memzeroSpy.mock.calls.filter(([buf]) => buf === newRawKeyRef)).toHaveLength(2)
-  expect(Array.from(newRawKeyRef).every((byte) => byte === 0)).toBe(true)
-}
-
-// The verify derive's Buffer copy (candidateKey) must go through memzero(), not fill(0).
-export function expectVerifyKeyMemzeroed(
-  bufferFromSpy: ReturnType<typeof vi.spyOn>,
-  verifyDerivedRef: Uint8Array,
-  memzeroSpy: Mock<typeof memzero>
-): void {
-  const idx = bufferFromSpy.mock.calls.findIndex((args: unknown[]) => args[0] === verifyDerivedRef)
-  expect(idx).toBeGreaterThanOrEqual(0)
-  const candidateKey = bufferFromSpy.mock.results[idx].value as Buffer
-  expect(memzeroSpy.mock.calls.some(([buf]) => buf === candidateKey)).toBe(true)
-  expect(Array.from(candidateKey).every((byte) => byte === 0)).toBe(true)
+// The buffer itself went through memzero() and holds only zeros: proves this exact instance
+// was wiped, not merely that some memzero() ran.
+export function expectZeroedByReference(memzeroSpy: Mock<typeof memzero>, ref: Uint8Array): void {
+  expect(ref.length).toBeGreaterThan(0)
+  expect(memzeroSpy.mock.calls.some(([buf]) => buf === ref)).toBe(true)
+  expect(Array.from(ref).every((byte) => byte === 0)).toBe(true)
 }

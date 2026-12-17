@@ -93,8 +93,7 @@ describe('openVault / openVaultWithRecovery cleanup (issues #17, #58)', () => {
       expect(existsSync(connections[0].path + suffix)).toBe(false)
     }
 
-    // The lock was released. The password path doesn't read vault_meta.
-    await expect(openVault(vaultPath, password)).resolves.not.toBeNull()
+    expect(existsSync(vaultPath + '.lock')).toBe(false)
   }, 60_000)
 
   it('openVaultWithRecovery() still returns null and cleans up when closing the connection fails on missing vault_meta (issue #58)', async () => {
@@ -132,7 +131,7 @@ describe('openVault / openVaultWithRecovery cleanup (issues #17, #58)', () => {
 
     expect(openedPaths).toHaveLength(1)
     expect(existsSync(openedPaths[0])).toBe(false)
-    await expect(openVault(vaultPath, password)).resolves.not.toBeNull()
+    expect(existsSync(vaultPath + '.lock')).toBe(false)
   }, 60_000)
 })
 

@@ -9,7 +9,7 @@ import {
   closeVault,
   createVault,
   getDb,
-  getMasterKey,
+  getNoteKey,
   isVaultOpen,
   openVault,
   packContainer,
@@ -42,7 +42,7 @@ describe('packContainer WAL checkpoint (issue #16 regression)', () => {
     const expectedTitles = new Map<string, string>()
     for (let i = 0; i < NOTE_COUNT; i++) {
       const title = `Note ${i}`
-      const note = await createNote(getDb(), { title, content: `Body ${i}` }, getMasterKey())
+      const note = await createNote(getDb(), { title, content: `Body ${i}` }, getNoteKey())
       expectedTitles.set(note.id, title)
     }
 
@@ -51,7 +51,10 @@ describe('packContainer WAL checkpoint (issue #16 regression)', () => {
     // produce a container missing every note above.
     await syncContainer()
 
-    const persisted = await readNoteTitlesFromPackedContainer(vaultPath, getMasterKey())
+    const persisted = await readNoteTitlesFromPackedContainer(
+      vaultPath,
+      'correct horse battery staple'
+    )
 
     expect(persisted.size).toBe(NOTE_COUNT)
     for (const [id, title] of expectedTitles) {
@@ -69,7 +72,7 @@ describe('packContainer WAL checkpoint (issue #16 regression)', () => {
     const expectedTitles = new Map<string, string>()
     for (let i = 0; i < NOTE_COUNT; i++) {
       const title = `Closing note ${i}`
-      const note = await createNote(getDb(), { title, content: `Body ${i}` }, getMasterKey())
+      const note = await createNote(getDb(), { title, content: `Body ${i}` }, getNoteKey())
       expectedTitles.set(note.id, title)
     }
 
@@ -77,11 +80,12 @@ describe('packContainer WAL checkpoint (issue #16 regression)', () => {
     // checkpoints WAL when the last connection closes, so this would pass
     // even if closeVault() closed `db` before packing. It proves the end
     // result, not closeVault()'s pack-then-close ordering.
-    const masterKeyCopy = Buffer.from(getMasterKey())
     await closeVault()
 
-    const persisted = await readNoteTitlesFromPackedContainer(vaultPath, masterKeyCopy)
-    masterKeyCopy.fill(0)
+    const persisted = await readNoteTitlesFromPackedContainer(
+      vaultPath,
+      'correct horse battery staple'
+    )
 
     expect(persisted.size).toBe(NOTE_COUNT)
     for (const [id, title] of expectedTitles) {
@@ -108,7 +112,7 @@ describe('packContainer WAL checkpoint (issue #16 regression)', () => {
     const vaultPath = join(vaultDir, 'test.nvx')
 
     await createVault(vaultPath, 'correct horse battery staple')
-    await createNote(getDb(), { title: 'Note', content: 'Body' }, getMasterKey())
+    await createNote(getDb(), { title: 'Note', content: 'Body' }, getNoteKey())
 
     // tempDbPath lives in os.tmpdir(), independent of vaultDir, so
     // removing vaultDir breaks only the final atomicWrite — the
@@ -126,7 +130,7 @@ describe('packContainer WAL checkpoint (issue #16 regression)', () => {
     const vaultPath = join(vaultDir, 'test.nvx')
 
     await createVault(vaultPath, 'correct horse battery staple')
-    await createNote(getDb(), { title: 'Note', content: 'Body' }, getMasterKey())
+    await createNote(getDb(), { title: 'Note', content: 'Body' }, getNoteKey())
 
     rmSync(vaultDir, { recursive: true, force: true })
 
@@ -146,7 +150,7 @@ describe('packContainer WAL checkpoint (issue #16 regression)', () => {
     const expectedTitles = new Map<string, string>()
     for (let i = 0; i < NOTE_COUNT; i++) {
       const title = `Note ${i}`
-      const note = await createNote(getDb(), { title, content: `Body ${i}` }, getMasterKey())
+      const note = await createNote(getDb(), { title, content: `Body ${i}` }, getNoteKey())
       expectedTitles.set(note.id, title)
     }
 
@@ -161,7 +165,7 @@ describe('packContainer WAL checkpoint (issue #16 regression)', () => {
     const reopened = await openVault(vaultPath, newPassword)
     expect(reopened).not.toBeNull()
 
-    const persisted = await readNoteTitlesFromPackedContainer(vaultPath, getMasterKey())
+    const persisted = await readNoteTitlesFromPackedContainer(vaultPath, newPassword)
     expect(persisted.size).toBe(NOTE_COUNT)
     for (const [id, title] of expectedTitles) {
       expect(persisted.get(id)).toBe(title)

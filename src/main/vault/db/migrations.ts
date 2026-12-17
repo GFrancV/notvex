@@ -7,8 +7,10 @@ interface MigrationStep {
   run: (db: sqlite3.Database) => Promise<void>
 }
 
-const MIGRATIONS: MigrationStep[] = [{ version: 1, run: migration_v1 }]
-// Future: append { version: 2, run: migration_v2 }
+const MIGRATIONS: MigrationStep[] = [
+  { version: 1, run: migration_v1 },
+  { version: 2, run: migration_v2 }
+]
 
 export const MAX_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1].version
 
@@ -135,4 +137,10 @@ async function migration_v1(db: sqlite3.Database): Promise<void> {
   await dbRun(db, 'CREATE INDEX IF NOT EXISTS idx_notes_trashed  ON notes(is_trashed)')
   await dbRun(db, 'CREATE INDEX IF NOT EXISTS idx_note_tags_note ON note_tags(note_id)')
   await dbRun(db, 'CREATE INDEX IF NOT EXISTS idx_note_tags_tag  ON note_tags(tag_id)')
+}
+
+// The words themselves are never stored: their public key lets every rotation seal the new master
+// key for them. Kept inside the database so a copy of the file can't link vaults sharing words.
+async function migration_v2(db: sqlite3.Database): Promise<void> {
+  await dbRun(db, 'ALTER TABLE vault_meta ADD COLUMN recovery_public_key BLOB')
 }

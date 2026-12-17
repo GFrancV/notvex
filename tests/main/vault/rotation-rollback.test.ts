@@ -15,7 +15,7 @@ import {
   configureKeyFile,
   createVault,
   getDb,
-  getMasterKey,
+  getNoteKey,
   isVaultOpen,
   openVault,
   openVaultWithRecovery,
@@ -77,7 +77,7 @@ describe('credential rotation rollback (issues #17, #23, #39)', () => {
     const expectedTitles = new Map<string, string>()
     for (let i = 0; i < NOTE_COUNT; i++) {
       const title = `Note ${i}`
-      const note = await createNote(getDb(), { title, content: `Body ${i}` }, getMasterKey())
+      const note = await createNote(getDb(), { title, content: `Body ${i}` }, getNoteKey())
       expectedTitles.set(note.id, title)
     }
 
@@ -98,7 +98,7 @@ describe('credential rotation rollback (issues #17, #23, #39)', () => {
     const reopened = await openVault(vaultPath, originalPassword)
     expect(reopened).not.toBeNull()
 
-    const persisted = await readNoteTitlesFromPackedContainer(vaultPath, getMasterKey())
+    const persisted = await readNoteTitlesFromPackedContainer(vaultPath, originalPassword)
     expect(persisted.size).toBe(NOTE_COUNT)
     for (const [id, title] of expectedTitles) {
       expect(persisted.get(id)).toBe(title)
@@ -140,7 +140,7 @@ describe('credential rotation rollback (issues #17, #23, #39)', () => {
       runSpy.mockRestore()
     }
 
-    expect(readContainer(readFileSync(vaultPath)).kdfInput.kdfTier).toBe(7)
+    expect(readContainer(readFileSync(vaultPath)).kdfTier).toBe(7)
     await expect(openVault(vaultPath, password)).resolves.not.toBeNull()
     await closeVault()
     await expect(openVaultWithRecovery(vaultPath, mnemonic)).resolves.not.toBeNull()
@@ -271,17 +271,20 @@ describe('credential rotation rollback (issues #17, #23, #39)', () => {
 
       // The live masterKey buffer itself, not a copy — the rotation's
       // fallback must still wipe it even though freeSecure() threw.
-      const oldKey = getMasterKey()
+      const oldKey = getNoteKey()
       const freeSpy = vi.mocked(freeSecure)
+      const realFree = freeSpy.getMockImplementation()!
       freeSpy.mockClear() // removeKeyFile's prepare() already freed keys
-      freeSpy.mockImplementationOnce(() => {
-        throw new Error('simulated freeSecure failure')
+      // The session holds several keys; the failure targets the one this test watches.
+      freeSpy.mockImplementation((buf) => {
+        if (buf === oldKey) throw new Error('simulated freeSecure failure')
+        return realFree(buf)
       })
       await expect(rotate()).resolves.toMatchObject({ mnemonic: expect.any(String) })
 
       // The injected failure really hit the old key's free, after the swap.
-      expect(freeSpy.mock.calls[0][0]).toBe(oldKey)
-      expect(getMasterKey()).not.toBe(oldKey)
+      expect(freeSpy.mock.calls.some(([buf]) => buf === oldKey)).toBe(true)
+      expect(getNoteKey()).not.toBe(oldKey)
       expect(Array.from(oldKey).every((byte) => byte === 0)).toBe(true)
       expect(isVaultOpen()).toBe(true)
       await closeVault()
@@ -344,7 +347,7 @@ describe('credential rotation rollback (issues #17, #23, #39)', () => {
       const note = await createNote(
         getDb(),
         { title: 'Unsynced', content: 'unsynced body' },
-        getMasterKey()
+        getNoteKey()
       )
 
       failNextContainerWrite(vaultPath)
@@ -354,7 +357,7 @@ describe('credential rotation rollback (issues #17, #23, #39)', () => {
       expect(isVaultOpen()).toBe(false)
       rmSync(vaultPath + '.tmp', { recursive: true })
       expect(await reopenWithOriginal()).not.toBeNull()
-      const reopened = await getNote(getDb(), note.id, getMasterKey())
+      const reopened = await getNote(getDb(), note.id, getNoteKey())
       expect(reopened?.content).toBe('unsynced body')
     },
     90_000

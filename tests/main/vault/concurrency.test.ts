@@ -10,7 +10,7 @@ import {
   closeVault,
   createVault,
   getDb,
-  getMasterKey,
+  getNoteKey,
   withVaultLock
 } from '@main/vault/engine'
 
@@ -66,12 +66,12 @@ describe('note write races a credential rotation (issue #25 — characterization
       const rotation = changePassword(oldPassword, newPassword)
       await windowReached
 
-      // An unwrapped notes:create handler: reads getDb()/getMasterKey()
+      // An unwrapped notes:create handler: reads getDb()/getNoteKey()
       // directly, with no withVaultLock around either call.
       const racingNote = await createNote(
         getDb(),
         { title: 'Racing note', content: 'Written mid-rotation' },
-        getMasterKey()
+        getNoteKey()
       )
 
       releaseWindow()
@@ -79,7 +79,7 @@ describe('note write races a credential rotation (issue #25 — characterization
 
       // masterKey is now the new key, but this note was encrypted under the old one after
       // reencryptNotes()'s SELECT, so it can't be decrypted.
-      await expect(getNote(getDb(), racingNote.id, getMasterKey())).rejects.toThrow()
+      await expect(getNote(getDb(), racingNote.id, getNoteKey())).rejects.toThrow()
     } finally {
       runSpy.mockRestore()
     }
@@ -87,7 +87,7 @@ describe('note write races a credential rotation (issue #25 — characterization
 })
 
 // No rotation involved: two ordinary writes through the shared FIFO must both land, using the
-// handlers' withVaultLock(() => op(getDb(), ..., getMasterKey())) shape.
+// handlers' withVaultLock(() => op(getDb(), ..., getNoteKey())) shape.
 describe('note/tag operations serialize with each other (issue #25 — concurrency)', () => {
   let vaultDir: string | undefined
 
@@ -112,7 +112,7 @@ describe('note/tag operations serialize with each other (issue #25 — concurren
     const writeNote = (title: string): Promise<{ id: string }> =>
       withVaultLock(async () => {
         order.push(`${title}-start`)
-        const note = await createNote(getDb(), { title, content: 'Body' }, getMasterKey())
+        const note = await createNote(getDb(), { title, content: 'Body' }, getNoteKey())
         order.push(`${title}-end`)
         return note
       })
@@ -123,8 +123,8 @@ describe('note/tag operations serialize with each other (issue #25 — concurren
     // first one's has fully settled.
     expect(order).toEqual(['First-start', 'First-end', 'Second-start', 'Second-end'])
 
-    const firstPersisted = await getNote(getDb(), first.id, getMasterKey())
-    const secondPersisted = await getNote(getDb(), second.id, getMasterKey())
+    const firstPersisted = await getNote(getDb(), first.id, getNoteKey())
+    const secondPersisted = await getNote(getDb(), second.id, getNoteKey())
     expect(firstPersisted?.title).toBe('First')
     expect(secondPersisted?.title).toBe('Second')
   }, 60_000)

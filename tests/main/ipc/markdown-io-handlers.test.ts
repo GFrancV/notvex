@@ -46,7 +46,7 @@ const lock = vi.hoisted(() => ({ depth: 0 }))
 
 vi.mock('@main/vault/engine', () => ({
   getDb: vi.fn(() => ({})),
-  getMasterKey: vi.fn(() => new Uint8Array(32)),
+  getNoteKey: vi.fn(() => new Uint8Array(32)),
   isVaultOpen: vi.fn(() => true),
   withVaultLock: vi.fn(async <T>(fn: () => Promise<T>) => {
     lock.depth++

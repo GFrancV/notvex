@@ -182,7 +182,7 @@ export interface UpdateError {
   retry?: boolean
 }
 
-export const CURRENT_VERSION_MAJ = 1
+export const CURRENT_VERSION_MAJ = 2
 export const CURRENT_VERSION_MIN = 0
 
 export interface BugReportParts {
