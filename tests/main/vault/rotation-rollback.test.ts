@@ -118,7 +118,7 @@ describe('credential rotation rollback (issues #17, #23, #39)', () => {
 
     await expect(
       changePassword(secondPassword, 'yet another correct horse battery staple')
-    ).resolves.toMatchObject({ mnemonic: expect.any(String) })
+    ).resolves.toBeUndefined()
   }, 90_000)
 
   it('changePassword() to another level: a failed rotation leaves the previous level, password and recovery key working', async () => {
@@ -182,8 +182,8 @@ describe('credential rotation rollback (issues #17, #23, #39)', () => {
     const password = 'correct horse battery staple'
     const keyFile = randomBytes(32)
     // 10 is the lightest tier; the level plays no part in the rollback.
-    await createVault(vaultPath, password, false, 10)
-    const { mnemonic } = await configureKeyFile(password, keyFile)
+    const { mnemonic } = await createVault(vaultPath, password, false, 10)
+    await configureKeyFile(password, keyFile)
     await closeVault()
     await openVaultWithRecovery(vaultPath, mnemonic)
 
@@ -280,7 +280,7 @@ describe('credential rotation rollback (issues #17, #23, #39)', () => {
         if (buf === oldKey) throw new Error('simulated freeSecure failure')
         return realFree(buf)
       })
-      await expect(rotate()).resolves.toMatchObject({ mnemonic: expect.any(String) })
+      await rotate()
 
       // The injected failure really hit the old key's free, after the swap.
       expect(freeSpy.mock.calls.some(([buf]) => buf === oldKey)).toBe(true)

@@ -232,7 +232,7 @@ describe('master key zeroing on vault creation and credential rotation (issues #
     try {
       await expect(
         changePassword(originalPassword, 'a different correct horse battery staple')
-      ).resolves.toMatchObject({ mnemonic: expect.any(String) })
+      ).resolves.toBeUndefined()
 
       // Call 1 = the current credentials' verification derive; call 2 = newRawKey.
       const newRawKeyRef = deriveKeySpy.mock.results[1].value as Uint8Array
@@ -318,9 +318,7 @@ describe('master key zeroing on vault creation and credential rotation (issues #
 
     const keyFileContents = randomBytes(32)
     try {
-      await expect(configureKeyFile(originalPassword, keyFileContents)).resolves.toMatchObject({
-        mnemonic: expect.any(String)
-      })
+      await expect(configureKeyFile(originalPassword, keyFileContents)).resolves.toBeUndefined()
 
       // Call 1 = the current credentials' verification derive; call 2 = newRawKey.
       const newRawKeyRef = deriveKeySpy.mock.results[1].value as Uint8Array
@@ -413,9 +411,7 @@ describe('master key zeroing on vault creation and credential rotation (issues #
     const bufferFromSpy = vi.spyOn(Buffer, 'from')
 
     try {
-      await expect(removeKeyFile(originalPassword, keyFileContents)).resolves.toMatchObject({
-        mnemonic: expect.any(String)
-      })
+      await expect(removeKeyFile(originalPassword, keyFileContents)).resolves.toBeUndefined()
 
       // Call 1 = the current credentials' verification derive; call 2 = newRawKey.
       const newRawKeyRef = deriveKeySpy.mock.results[1].value as Uint8Array

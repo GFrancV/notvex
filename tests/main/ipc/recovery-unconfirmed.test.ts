@@ -50,6 +50,7 @@ vi.mock('@main/vault/engine', () => ({
   configureKeyFile: vi.fn(),
   removeKeyFile: vi.fn(),
   rotateVaultCredentials: vi.fn(),
+  replaceRecoveryKey: vi.fn(),
   recoveryKeyNeedsReissue: vi.fn(async () => false)
 }))
 vi.mock('@main/vault/db/queries', () => ({}))
@@ -111,7 +112,7 @@ const ISSUERS = [
   { channel: 'vault:rotate-credentials', fn: 'rotateVaultCredentials', args: ['new'], path: VAULT },
   {
     channel: 'vault:regenerate-recovery-key',
-    fn: 'changePassword',
+    fn: 'replaceRecoveryKey',
     args: ['pw', KF],
     path: VAULT
   },
@@ -145,17 +146,19 @@ describe.each(ISSUERS)('$channel', ({ channel, fn, args, path }) => {
 })
 
 describe('vault:regenerate-recovery-key', () => {
-  it('re-keys under the same password, which is what issues the new recovery key', async () => {
-    vi.mocked(vault.changePassword).mockResolvedValue(MNEMONIC as never)
+  it('replaces the recovery key, checking the password and key file', async () => {
+    vi.mocked(vault.replaceRecoveryKey).mockResolvedValue(MNEMONIC)
 
     await invoke('vault:regenerate-recovery-key', 'pw', KF)
 
-    expect(vault.changePassword).toHaveBeenCalledExactlyOnceWith('pw', 'pw', KF)
+    expect(vault.replaceRecoveryKey).toHaveBeenCalledExactlyOnceWith('pw', KF)
     expect(ipc.isRecoveryConfirmPending()).toBe(true)
   })
 
   it('reports a wrong password and leaves the flag alone', async () => {
-    vi.mocked(vault.changePassword).mockRejectedValue(new Error('Incorrect password or key file'))
+    vi.mocked(vault.replaceRecoveryKey).mockRejectedValue(
+      new Error('Incorrect password or key file')
+    )
 
     await expect(invoke('vault:regenerate-recovery-key', 'wrong')).resolves.toEqual({
       success: false,

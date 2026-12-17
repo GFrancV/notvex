@@ -767,15 +767,18 @@ function verifyCurrentCredentials(
 }
 
 // The body every credential change shares: a fresh salt and fileId, the vault re-keyed and its
-// notes re-encrypted under the new subkeys, a new recovery key, and the container rewritten. The
-// caller holds withVaultLock, has packed pending writes and has verified whatever it requires.
+// notes re-encrypted under the new subkeys, and the container rewritten. The new master key is
+// sealed to the vault's recovery key, so its words keep working; newWords replaces that key and
+// returns the new words. The caller holds withVaultLock, has packed pending writes and has
+// verified whatever it requires.
 async function rotateMasterKey(params: {
   newPassword: string
   keyFileContents?: Uint8Array
   kdfTier: number
   metaUpdateSql: string
   hasKeyFile: boolean
-}): Promise<{ mnemonic: string }> {
+  newWords: boolean
+}): Promise<string | undefined> {
   const open = requireOpenVault()
   const factorTypes = params.hasKeyFile ? KEY_FILE_FACTOR : 0
   const head: ContainerHead = {
@@ -799,9 +802,13 @@ async function rotateMasterKey(params: {
     newDbKey = dbKeyOf(newMasterKey)
     newNoteKey = kdf(newMasterKey, 'note-aead')
 
-    const mnemonic = generateMnemonic()
-    const recovery = recoveryKeyPair(mnemonic)
-    memzero(recovery.privateKey)
+    const mnemonic = params.newWords ? generateMnemonic() : undefined
+    let recoveryPublicKey: Uint8Array = open.recoveryPublicKey
+    if (mnemonic) {
+      const recovery = recoveryKeyPair(mnemonic)
+      memzero(recovery.privateKey)
+      recoveryPublicKey = recovery.publicKey
+    }
 
     try {
       // Re-key in-place, inside the rollback try (see rollbackCredentialRotation()).
@@ -811,7 +818,7 @@ async function rotateMasterKey(params: {
       try {
         await dbRun(open.db, params.metaUpdateSql)
         await dbRun(open.db, 'UPDATE vault_meta SET recovery_public_key = ? WHERE id = 1', [
-          Buffer.from(recovery.publicKey)
+          Buffer.from(recoveryPublicKey)
         ])
         await reencryptNotes(open.db, open.keys.noteKey, newNoteKey)
         await dbRun(open.db, 'COMMIT')
@@ -827,7 +834,7 @@ async function rotateMasterKey(params: {
         passwordDerived,
         factorTypes,
         masterKey: newMasterKey,
-        recoveryPublicKey: recovery.publicKey,
+        recoveryPublicKey,
         dbBytes: readFileSync(open.tempDbPath)
       })
       commitRotatedContainer(
@@ -835,10 +842,10 @@ async function rotateMasterKey(params: {
         containerBytes,
         newMasterKey,
         params.hasKeyFile,
-        recovery.publicKey
+        recoveryPublicKey
       )
 
-      return { mnemonic }
+      return mnemonic
     } catch (err) {
       await rollbackCredentialRotation(open.path)
       throw err
@@ -849,23 +856,35 @@ async function rotateMasterKey(params: {
   }
 }
 
-export function changePassword(
+export async function changePassword(
   currentPassword: string,
   newPassword: string,
   keyFileContents?: Uint8Array,
   kdfTier?: number
-): Promise<{ mnemonic: string }> {
-  return withVaultLock(() =>
-    doChangePassword(currentPassword, newPassword, keyFileContents, kdfTier)
+): Promise<void> {
+  await withVaultLock(() =>
+    doChangePassword(currentPassword, newPassword, keyFileContents, kdfTier, false)
   )
+}
+
+// New words for the open vault: the previous ones stop opening it.
+export async function replaceRecoveryKey(
+  password: string,
+  keyFileContents?: Uint8Array
+): Promise<{ mnemonic: string }> {
+  const mnemonic = await withVaultLock(() =>
+    doChangePassword(password, password, keyFileContents, undefined, true)
+  )
+  return { mnemonic: mnemonic! }
 }
 
 async function doChangePassword(
   currentPassword: string,
   newPassword: string,
-  keyFileContents?: Uint8Array,
-  kdfTier?: number
-): Promise<{ mnemonic: string }> {
+  keyFileContents: Uint8Array | undefined,
+  kdfTier: number | undefined,
+  newWords: boolean
+): Promise<string | undefined> {
   // The same password means no new one is being chosen (a level change or a new recovery key), so
   // a vault whose password predates the length rule keeps working; authentication alone decides.
   if (newPassword !== currentPassword) requireNewPasswordLength(newPassword)
@@ -880,15 +899,17 @@ async function doChangePassword(
     keyFileContents,
     kdfTier: kdfTier ?? open.container.kdfTier,
     metaUpdateSql: 'UPDATE vault_meta SET version = 2 WHERE id = 1',
-    hasKeyFile: open.hasKeyFile
+    hasKeyFile: open.hasKeyFile,
+    newWords
   })
 }
 
-export function rotateVaultCredentials(newPassword: string): Promise<{ mnemonic: string }> {
-  return withVaultLock(() => doRotateVaultCredentials(newPassword))
+export async function rotateVaultCredentials(newPassword: string): Promise<{ mnemonic: string }> {
+  const mnemonic = await withVaultLock(() => doRotateVaultCredentials(newPassword))
+  return { mnemonic: mnemonic! }
 }
 
-async function doRotateVaultCredentials(newPassword: string): Promise<{ mnemonic: string }> {
+async function doRotateVaultCredentials(newPassword: string): Promise<string | undefined> {
   requireNewPasswordLength(newPassword)
   const open = requireOpenVault()
 
@@ -900,22 +921,23 @@ async function doRotateVaultCredentials(newPassword: string): Promise<{ mnemonic
     newPassword,
     kdfTier: open.container.kdfTier,
     metaUpdateSql: 'UPDATE vault_meta SET has_key_file = 0 WHERE id = 1',
-    hasKeyFile: false
+    hasKeyFile: false,
+    newWords: true
   })
 }
 
 // Add or change the key file on the open vault.
-export function configureKeyFile(
+export async function configureKeyFile(
   password: string,
   keyFileContents: Uint8Array
-): Promise<{ mnemonic: string }> {
-  return withVaultLock(() => doConfigureKeyFile(password, keyFileContents))
+): Promise<void> {
+  await withVaultLock(() => doConfigureKeyFile(password, keyFileContents))
 }
 
 async function doConfigureKeyFile(
   password: string,
   keyFileContents: Uint8Array
-): Promise<{ mnemonic: string }> {
+): Promise<string | undefined> {
   const open = requireOpenVault()
 
   // Pack pending writes first: a failed rotation closes without packing.
@@ -927,22 +949,20 @@ async function doConfigureKeyFile(
     keyFileContents,
     kdfTier: open.container.kdfTier,
     metaUpdateSql: 'UPDATE vault_meta SET has_key_file = 1, version = 2 WHERE id = 1',
-    hasKeyFile: true
+    hasKeyFile: true,
+    newWords: false
   })
 }
 
 // Remove the key file from the open vault. Requires the current password + key file.
-export function removeKeyFile(
-  password: string,
-  keyFileContents: Uint8Array
-): Promise<{ mnemonic: string }> {
-  return withVaultLock(() => doRemoveKeyFile(password, keyFileContents))
+export async function removeKeyFile(password: string, keyFileContents: Uint8Array): Promise<void> {
+  await withVaultLock(() => doRemoveKeyFile(password, keyFileContents))
 }
 
 async function doRemoveKeyFile(
   password: string,
   keyFileContents: Uint8Array
-): Promise<{ mnemonic: string }> {
+): Promise<string | undefined> {
   const open = requireOpenVault()
   if (!open.hasKeyFile) {
     throw new Error('No key file is configured for this vault')
@@ -956,7 +976,8 @@ async function doRemoveKeyFile(
     newPassword: password,
     kdfTier: open.container.kdfTier,
     metaUpdateSql: 'UPDATE vault_meta SET has_key_file = 0 WHERE id = 1',
-    hasKeyFile: false
+    hasKeyFile: false,
+    newWords: false
   })
 }
 

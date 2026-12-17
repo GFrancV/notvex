@@ -11,8 +11,7 @@ import {
   closeVault,
   createVault,
   getKdfLevelFromOpenVault,
-  openVault,
-  openVaultWithRecovery
+  openVault
 } from '@main/vault/engine'
 import { DEFAULT_KDF_LEVEL_ID, KDF_LEVELS } from '@shared/kdf-levels'
 
@@ -162,17 +161,5 @@ describe('kdf levels', () => {
     // 10 is the legacy 32 MiB / 2 passes tier: not one of the four levels.
     await createVault(vaultPath, PASSWORD, false, 10)
     expect(getKdfLevelFromOpenVault()).toEqual({ id: 10, memoryMiB: 32, passes: 2 })
-  }, 90_000)
-
-  it('after a level change the previous recovery key no longer opens the vault and the new one does', async () => {
-    dir = mkdtempSync(join(tmpdir(), 'notvex-kdf-'))
-    const vaultPath = join(dir, 'v.nvx')
-    const { mnemonic: previous } = await createVault(vaultPath, PASSWORD, false, 7)
-
-    const { mnemonic: issued } = await changePassword(PASSWORD, PASSWORD, undefined, 5)
-
-    await closeVault()
-    await expect(openVaultWithRecovery(vaultPath, previous)).resolves.toBeNull()
-    await expect(openVaultWithRecovery(vaultPath, issued)).resolves.not.toBeNull()
   }, 90_000)
 })

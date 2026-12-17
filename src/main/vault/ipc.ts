@@ -50,6 +50,7 @@ import {
   openVaultWithRecovery,
   packContainer,
   removeKeyFile,
+  replaceRecoveryKey,
   recoveryKeyNeedsReissue,
   rotateVaultCredentials,
   withVaultLock
@@ -434,7 +435,7 @@ export function registerVaultHandlers(takePendingVault: () => PendingVault | nul
           requireVault()
           touchActivity()
           const kfContents = keyFileContents ? readKeyFileContents(keyFileContents) : undefined
-          const result = await changePassword(password, password, kfContents)
+          const result = await replaceRecoveryKey(password, kfContents)
           markIssuedRecoveryKey(getVaultPath()!)
           return ok(result)
         } catch (e) {
