@@ -1,16 +1,19 @@
 import { randomBytes } from 'crypto'
-import { mkdtempSync, rmSync } from 'fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 
+import * as bip39 from 'bip39'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { deriveKey, memzero } from '@main/vault/crypto'
+import { deriveKey, kdf, memzero } from '@main/vault/crypto'
 import {
   changePassword,
   closeVault,
   configureKeyFile,
   createVault,
+  openVault,
+  openVaultWithRecovery,
   removeKeyFile,
   rotateVaultCredentials
 } from '@main/vault/engine'
@@ -28,8 +31,14 @@ vi.mock('@main/vault/crypto', async (importOriginal) => {
   return {
     ...actual,
     memzero: vi.fn(actual.memzero),
-    deriveKey: vi.fn(actual.deriveKey)
+    deriveKey: vi.fn(actual.deriveKey),
+    kdf: vi.fn(actual.kdf)
   }
+})
+
+vi.mock('bip39', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('bip39')>()
+  return { ...actual, mnemonicToSeedSync: vi.fn(actual.mnemonicToSeedSync) }
 })
 
 describe('master key zeroing on vault creation and credential rotation (issues #24, #38, #40, #81)', () => {
@@ -443,4 +452,102 @@ describe('master key zeroing on vault creation and credential rotation (issues #
       bufferFromSpy.mockRestore()
     }
   }, 90_000)
+})
+
+describe('key zeroing when a v2 vault is created or opened', () => {
+  const PASSWORD = 'correct horse battery staple'
+  let vaultDir: string | undefined
+
+  afterEach(async () => {
+    await closeVault()
+    if (vaultDir) rmSync(vaultDir, { recursive: true, force: true })
+    vaultDir = undefined
+  })
+
+  // Every key derived along the way: the password key, the master key, each subkey and the
+  // recovery seed. The session's own copies live in secure memory, never in these buffers.
+  function derivedBuffers(): Uint8Array[] {
+    return [
+      ...vi.mocked(deriveKey).mock.results,
+      ...vi.mocked(kdf).mock.results,
+      ...vi.mocked(bip39.mnemonicToSeedSync).mock.results
+    ].map((result) => result.value as Uint8Array)
+  }
+
+  async function newVault(): Promise<{ vaultPath: string; mnemonic: string }> {
+    vaultDir = mkdtempSync(join(tmpdir(), 'notvex-test-'))
+    const vaultPath = join(vaultDir, 'test.nvx')
+    const { mnemonic } = await createVault(vaultPath, PASSWORD)
+    await closeVault()
+    return { vaultPath, mnemonic }
+  }
+
+  it.each<[string, () => Promise<() => Promise<unknown>>]>([
+    [
+      'create',
+      async () => {
+        vaultDir = mkdtempSync(join(tmpdir(), 'notvex-test-'))
+        const vaultPath = join(vaultDir, 'test.nvx')
+        return () => createVault(vaultPath, PASSWORD)
+      }
+    ],
+    [
+      'create that fails writing the file',
+      async () => {
+        vaultDir = mkdtempSync(join(tmpdir(), 'notvex-test-'))
+        const vaultPath = join(vaultDir, 'test.nvx')
+        mkdirSync(vaultPath + '.tmp')
+        return () => expect(createVault(vaultPath, PASSWORD)).rejects.toThrow()
+      }
+    ],
+    [
+      'open with the password',
+      async () => {
+        const { vaultPath } = await newVault()
+        return () => openVault(vaultPath, PASSWORD)
+      }
+    ],
+    [
+      'open with a wrong password',
+      async () => {
+        const { vaultPath } = await newVault()
+        return () => expect(openVault(vaultPath, 'not the password at all')).resolves.toBeNull()
+      }
+    ],
+    [
+      'open with the words',
+      async () => {
+        const { vaultPath, mnemonic } = await newVault()
+        return () => openVaultWithRecovery(vaultPath, mnemonic)
+      }
+    ],
+    [
+      'open with the words on a damaged file',
+      async () => {
+        const { vaultPath, mnemonic } = await newVault()
+        const damaged = readFileSync(vaultPath)
+        damaged[damaged.length - 33] ^= 0x01
+        writeFileSync(vaultPath, damaged)
+        return () =>
+          expect(openVaultWithRecovery(vaultPath, mnemonic)).rejects.toThrow('FILE_DAMAGED')
+      }
+    ]
+  ])(
+    '%s: every derived key and the recovery seed end zeroed',
+    async (_name, prepare) => {
+      const run = await prepare()
+      vi.mocked(deriveKey).mockClear()
+      vi.mocked(kdf).mockClear()
+      vi.mocked(bip39.mnemonicToSeedSync).mockClear()
+
+      await run()
+
+      const buffers = derivedBuffers()
+      expect(buffers.length).toBeGreaterThan(0)
+      for (const buf of buffers) {
+        expect(Array.from(buf).every((byte) => byte === 0)).toBe(true)
+      }
+    },
+    90_000
+  )
 })

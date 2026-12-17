@@ -3,11 +3,11 @@ import { pathToFileURL } from 'node:url'
 import { tmpdir } from 'os'
 import { join } from 'path'
 
-import type { BrowserWindow } from 'electron'
+import { app, type BrowserWindow } from 'electron'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { rendererIndexPath } from '@main/security/url-guard'
-import { closeVault, createVault } from '@main/vault/engine'
+import { closeVault, createVault, isVaultOpen } from '@main/vault/engine'
 
 // The real engine behind vault:open: only Electron and the user's own folders are stubbed.
 
@@ -139,4 +139,34 @@ describe('vault:open on a v2 vault', () => {
     },
     60_000
   )
+
+  it('warns a development build before it asks for the password of a release vault', async () => {
+    const vaultPath = join(vaultDir, 'release.nvx')
+    await createVault(vaultPath, PASSWORD)
+    await closeVault()
+    const before = readFileSync(vaultPath)
+    const mutableApp = app as { isPackaged: boolean }
+    mutableApp.isPackaged = false
+    webContents.send.mockClear()
+
+    try {
+      const opening = invoke('vault:open', vaultPath, PASSWORD)
+      await vi.waitFor(() =>
+        expect(webContents.send).toHaveBeenCalledWith('vault:dev-build-warning-required', {
+          vaultPath
+        })
+      )
+      const openWhileWarned = isVaultOpen()
+      await invoke('vault:dev-build-warning-cancelled')
+
+      expect(openWhileWarned).toBe(false)
+      await expect(opening).resolves.toEqual({
+        success: false,
+        error: 'DEV_BUILD_WARNING_CANCELLED'
+      })
+      expect(readFileSync(vaultPath).equals(before)).toBe(true)
+    } finally {
+      mutableApp.isPackaged = true
+    }
+  }, 60_000)
 })
