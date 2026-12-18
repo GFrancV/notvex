@@ -1,5 +1,5 @@
 import { randomBytes } from 'crypto'
-import { mkdtempSync, rmSync } from 'fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 
@@ -13,12 +13,22 @@ import {
   openVault,
   openVaultWithRecovery,
   getDb,
+  getNoteKey,
   removeKeyFile,
   replaceRecoveryKey,
   rotateVaultCredentials
 } from '@main/vault/engine'
-import { createTag, dbRun, deleteTag } from '@main/vault/db/queries'
-import { packedDbPlaintext } from './helpers'
+import {
+  addTagToNote,
+  createNote,
+  createTag,
+  dbAll,
+  dbRun,
+  deleteTag,
+  getNote,
+  trashNote
+} from '@main/vault/db/queries'
+import { packedDbPlaintext, ROTATION_CASES } from './helpers'
 
 const PASSWORD = 'correct horse battery staple'
 const NEW_PASSWORD = 'a different correct horse battery staple'
@@ -132,4 +142,52 @@ describe('credential changes on a v2 vault', () => {
     expect(before.includes('deleted-tag-residue')).toBe(true)
     expect(after.includes('deleted-tag-residue')).toBe(false)
   }, 90_000)
+
+  // Everything a credential change must carry over, read through the open session.
+  async function vaultState(): Promise<unknown> {
+    const db = getDb()
+    const notes = await dbAll<{ id: string }>(
+      db,
+      'SELECT id, is_pinned, is_trashed, created_at, updated_at, trashed_at FROM notes ORDER BY id'
+    )
+    return {
+      notes: await Promise.all(
+        notes.map(async (row) => {
+          const note = await getNote(db, row.id, getNoteKey())
+          return { ...row, title: note?.title, content: note?.content }
+        })
+      ),
+      tags: await dbAll(db, 'SELECT id, name, color, created_at FROM tags ORDER BY id'),
+      noteTags: await dbAll(db, 'SELECT note_id, tag_id FROM note_tags ORDER BY note_id, tag_id'),
+      schema: await dbAll(db, 'SELECT type, name, sql FROM sqlite_master ORDER BY name'),
+      migrations: await dbAll(db, 'SELECT version FROM schema_migrations ORDER BY version')
+    }
+  }
+
+  // Closing repacks the vault from the session, so the file is read back as the change itself
+  // left it: what a crash right after the change would leave on disk.
+  it.each(ROTATION_CASES)(
+    '$name(): the file the change writes holds every note, tag and flag as they were',
+    async ({ prepare }) => {
+      vaultDir = mkdtempSync(join(tmpdir(), 'notvex-test-'))
+      const vaultPath = join(vaultDir, 'test.nvx')
+      const { rotate, reopenWithNew } = await prepare(vaultPath)
+      const pinned = await createNote(getDb(), { title: 'Pinned', content: 'kept' }, getNoteKey())
+      const trashed = await createNote(getDb(), { title: 'Gone', content: 'binned' }, getNoteKey())
+      await dbRun(getDb(), 'UPDATE notes SET is_pinned = 1 WHERE id = ?', [pinned.id])
+      await trashNote(getDb(), trashed.id)
+      const tag = await createTag(getDb(), { name: 'kept', color: 'blue' })
+      await addTagToNote(getDb(), pinned.id, tag.id)
+      const before = await vaultState()
+
+      await rotate()
+      const written = readFileSync(vaultPath)
+      await closeVault()
+      writeFileSync(vaultPath, written)
+      await reopenWithNew()
+
+      expect(await vaultState()).toEqual(before)
+    },
+    90_000
+  )
 })
