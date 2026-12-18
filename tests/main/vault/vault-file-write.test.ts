@@ -15,16 +15,21 @@ import {
   isVaultOpen,
   openVault
 } from '@main/vault/engine'
+import { forceNextDbRunToFail } from './helpers'
 
 const PASSWORD = 'correct horse battery staple'
 const NEW_PASSWORD = 'a different correct horse battery staple'
 // The cheapest level, so each case spends little on Argon2id.
 const CHEAP_LEVEL = 7
+// A password change saves twice: it packs pending writes (read 0), then writes the rotated vault.
+const ROTATED_WRITE = 1
 
-// Stands in for a disk that hands back other bytes than it was given (reading a vault's .tmp
-// returns its bytes with one bit flipped), and records every fsync and rename by path.
+// Stands in for a disk that hands back other bytes than it was given (the corruptTmpRead-th read
+// of a vault's .tmp, counting from 0, returns its bytes with one bit flipped), and records every
+// fsync and rename by path.
 const disk = vi.hoisted(() => ({
-  corruptTmpReads: false,
+  tmpReads: 0,
+  corruptTmpRead: undefined as number | undefined,
   events: [] as string[],
   beforeUnlink: undefined as ((path: string) => void) | undefined
 }))
@@ -33,7 +38,9 @@ vi.mock('fs', async (importOriginal) => {
   const pathOfFd = new Map<number, string>()
   const readFileSync = ((...args: Parameters<typeof actual.readFileSync>) => {
     const bytes = actual.readFileSync(...args)
-    if (!disk.corruptTmpReads || !String(args[0]).endsWith('.nvx.tmp')) return bytes
+    if (!String(args[0]).endsWith('.nvx.tmp') || disk.tmpReads++ !== disk.corruptTmpRead) {
+      return bytes
+    }
     const flipped = Buffer.from(bytes as Buffer)
     flipped[flipped.length - 1] ^= 1
     return flipped
@@ -59,11 +66,26 @@ vi.mock('fs', async (importOriginal) => {
   return { ...actual, ...mocked, default: { ...actual, ...mocked } }
 })
 
+// Every temporary database the app creates, so a test can check none is left behind.
+const tempDbs = vi.hoisted(() => ({ created: [] as string[] }))
+vi.mock('@main/vault/container', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@main/vault/container')>()
+  return {
+    ...actual,
+    makeTempDbPath: (): string => {
+      const path = actual.makeTempDbPath()
+      tempDbs.created.push(path)
+      return path
+    }
+  }
+})
+
 describe('writing the vault file', () => {
   let vaultDir: string | undefined
 
   afterEach(async () => {
-    disk.corruptTmpReads = false
+    disk.tmpReads = 0
+    disk.corruptTmpRead = undefined
     disk.events = []
     disk.beforeUnlink = undefined
     await closeVault()
@@ -79,9 +101,10 @@ describe('writing the vault file', () => {
     await openVault(vaultPath, PASSWORD)
     const onDisk = readFileSync(vaultPath)
 
-    disk.corruptTmpReads = true
+    disk.tmpReads = 0
+    disk.corruptTmpRead = ROTATED_WRITE
     await expect(changePassword(PASSWORD, NEW_PASSWORD)).rejects.toThrow("Couldn't save the vault")
-    disk.corruptTmpReads = false
+    disk.corruptTmpRead = undefined
 
     expect(readFileSync(vaultPath).equals(onDisk)).toBe(true)
     expect(existsSync(vaultPath + '.tmp')).toBe(false)
@@ -92,7 +115,6 @@ describe('writing the vault file', () => {
 
   // The rename is what replaces the vault, so the file must be on disk before it, and the
   // folder entry it changes after it. Windows can't fsync a folder; NTFS journals the rename.
-  // A password change saves twice: it packs pending writes, then writes the rotated vault.
   it.each([
     { name: 'creating the vault', save: undefined, saves: 1 },
     { name: 'closing it', save: async (): Promise<void> => void (await closeVault()), saves: 1 },
@@ -177,4 +199,45 @@ describe('writing the vault file', () => {
     )
     expect(readable.map(([path]) => path)).toEqual([])
   }, 90_000)
+
+  it.each([
+    { outcome: 'succeeds', fail: undefined },
+    { outcome: "fails in the rotated copy's checkpoint", fail: 'checkpoint' },
+    { outcome: 'fails reading the new file back', fail: 'read-back' }
+  ])(
+    'a password change that $outcome leaves no temporary file once the vault closes',
+    async ({ fail }) => {
+      vaultDir = mkdtempSync(join(tmpdir(), 'notvex-test-'))
+      const vaultPath = join(vaultDir, 'test.nvx')
+      tempDbs.created = []
+      await createVault(vaultPath, PASSWORD, false, CHEAP_LEVEL)
+      await createNote(getDb(), { title: 'Note', content: 'body' }, getNoteKey())
+      const failCheckpoint =
+        fail === 'checkpoint'
+          ? forceNextDbRunToFail(
+              (sql) => sql === 'PRAGMA wal_checkpoint(FULL)',
+              'simulated failure'
+            )
+          : undefined
+      disk.tmpReads = 0
+      disk.corruptTmpRead = fail === 'read-back' ? ROTATED_WRITE : undefined
+
+      try {
+        const change = changePassword(PASSWORD, NEW_PASSWORD)
+        await (fail ? expect(change).rejects.toThrow() : change)
+      } finally {
+        failCheckpoint?.mockRestore()
+        disk.corruptTmpRead = undefined
+      }
+      await closeVault()
+
+      const left = tempDbs.created
+        .flatMap((path) => ['', '-wal', '-shm', '-journal'].map((suffix) => path + suffix))
+        .filter((path) => existsSync(path))
+      expect(tempDbs.created.length).toBeGreaterThan(1)
+      expect(left).toEqual([])
+      expect(readdirSync(vaultDir)).toEqual(['test.nvx'])
+    },
+    90_000
+  )
 })
