@@ -210,7 +210,7 @@ export interface NotvexAPI {
       kdfLevelId: number,
       password: string,
       keyFileContents?: Uint8Array
-    ): Promise<IpcResult<ChangePasswordResult>>
+    ): Promise<IpcResult<null>>
     open(
       filePath: string,
       password: string,
