@@ -264,10 +264,15 @@ function freeSessionKeys(keys: SessionKeys): void {
   freeSecureOrWipe(keys.macKey)
 }
 
-// Writes container bytes atomically: write to .tmp then rename.
+// Writes container bytes atomically: write to .tmp, read it back, then rename. A .tmp that
+// doesn't read back as written never replaces the vault.
 function atomicWrite(filePath: string, bytes: Buffer): void {
   const tmp = filePath + '.tmp'
   writeFileSync(tmp, bytes)
+  if (!readFileSync(tmp).equals(bytes)) {
+    unlinkQuietly(tmp)
+    throw new Error("Couldn't save the vault: the file didn't read back as written")
+  }
   renameSync(tmp, filePath)
 }
 
