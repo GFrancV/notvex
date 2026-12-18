@@ -112,9 +112,6 @@ export interface CreateVaultResult {
 export interface ChangePasswordResult {
   mnemonic: string
 }
-export interface KeyFileOperationResult {
-  mnemonic: string
-}
 export interface KeyFileSelection {
   contents: Uint8Array
   filename: string
@@ -242,14 +239,8 @@ export interface NotvexAPI {
     getUnlockThrottleStatus(): Promise<IpcResult<UnlockThrottleStatus>>
     getHasKeyFile(): Promise<IpcResult<boolean>>
     generateKeyFile(): Promise<IpcResult<GeneratedKeyFile | null>>
-    configureKeyFile(
-      password: string,
-      keyFileContents: Uint8Array
-    ): Promise<IpcResult<KeyFileOperationResult>>
-    removeKeyFile(
-      password: string,
-      keyFileContents: Uint8Array
-    ): Promise<IpcResult<KeyFileOperationResult>>
+    configureKeyFile(password: string, keyFileContents: Uint8Array): Promise<IpcResult<null>>
+    removeKeyFile(password: string, keyFileContents: Uint8Array): Promise<IpcResult<null>>
     saveCopyAs(): Promise<IpcResult<string | null>>
     confirmMigration(createBackup: boolean): Promise<IpcResult<null>>
     cancelMigration(): Promise<IpcResult<null>>

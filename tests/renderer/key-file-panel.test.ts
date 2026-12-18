@@ -22,12 +22,11 @@ vi.mock('@/lib/ipc', () => ({
   }
 }))
 
-vi.mock('sonner', () => ({ toast: { error: vi.fn() } }))
+vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
 
 const { toast } = await import('sonner')
 const { KeyFilePanel } = await import('@/components/settings/KeyFilePanel')
 
-const MNEMONIC = 'one two three four five six seven eight nine ten eleven twelve'
 const KEY = new Uint8Array([1, 2, 3])
 const onBack = vi.fn()
 const onLockChange = vi.fn()
@@ -65,7 +64,7 @@ describe('KeyFilePanel: adding a key file', () => {
   it('shows the consequences and asks for the password in a single step', () => {
     renderAdd()
 
-    expect(screen.getByRole('alert').textContent).toMatch(/recovery key will be invalidated/i)
+    expect(screen.getByRole('alert').textContent).toMatch(/recovery key keeps working/i)
     // Shown in the same file field as the remove step, already filled in and still replaceable.
     expect(screen.getByText('vault.nvxkey')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Clear key file' })).toBeTruthy()
@@ -100,7 +99,7 @@ describe('KeyFilePanel: adding a key file', () => {
   })
 
   it('activates the chosen file with the password', async () => {
-    ipc.configureKeyFile.mockResolvedValue({ success: true, data: { mnemonic: MNEMONIC } })
+    ipc.configureKeyFile.mockResolvedValue({ success: true, data: null })
     await activate()
 
     expect(ipc.configureKeyFile).toHaveBeenCalledWith('my password 123', KEY)
@@ -108,24 +107,17 @@ describe('KeyFilePanel: adding a key file', () => {
   })
 })
 
-// Main re-keys the vault before the new mnemonic reaches the panel, so leaving it from submit
-// until the new recovery key is confirmed would lose that key for good.
-describe('KeyFilePanel: locking while the recovery key is at stake', () => {
-  it('stays locked from activation until the new recovery key is confirmed', async () => {
-    ipc.configureKeyFile.mockResolvedValue({ success: true, data: { mnemonic: MNEMONIC } })
+// See ChangePasswordPanel: the subpage stays locked only while main re-encrypts the vault.
+describe('KeyFilePanel: locking while the vault re-encrypts', () => {
+  it('finishes activation without a words step: unlocks, goes back to Security and says the key file was added', async () => {
+    ipc.configureKeyFile.mockResolvedValue({ success: true, data: null })
     await activate()
 
-    expect(onLockChange).toHaveBeenLastCalledWith(true)
-    await screen.findByRole('heading', { name: 'Save your new recovery key' })
-    expect(back().hasAttribute('disabled')).toBe(true)
-
-    expect(ipc.confirmRecoverySaved).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByLabelText('Recovery key saved somewhere safe'))
-    fireEvent.click(screen.getByRole('button', { name: 'Done' }))
-
-    expect(ipc.confirmRecoverySaved).toHaveBeenCalledOnce()
-    expect(onLockChange).toHaveBeenLastCalledWith(false)
+    expect(onLockChange.mock.calls).toEqual([[true], [false]])
     expect(onBack).toHaveBeenCalledOnce()
+    expect(toast.success).toHaveBeenCalledExactlyOnceWith('Key file added')
+    expect(screen.queryByRole('heading', { name: 'Save your new recovery key' })).toBeNull()
+    expect(ipc.confirmRecoverySaved).not.toHaveBeenCalled()
   })
 
   it('unlocks when the activation call itself rejects', async () => {
@@ -166,12 +158,12 @@ describe('KeyFilePanel: removing the key file', () => {
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Browse' }))
   })
 
-  it('needs both the current key file and the password, then stays locked until confirmed', async () => {
+  it('needs both the current key file and the password, then finishes without a words step and says the key file was removed', async () => {
     ipc.selectKeyFile.mockResolvedValue({
       success: true,
       data: { contents: KEY, filename: 'vault.nvxkey', sizeBytes: 3 }
     })
-    ipc.removeKeyFile.mockResolvedValue({ success: true, data: { mnemonic: MNEMONIC } })
+    ipc.removeKeyFile.mockResolvedValue({ success: true, data: null })
     renderRemove()
     const remove = (): HTMLElement => screen.getByRole('button', { name: 'Remove' })
 
@@ -188,16 +180,11 @@ describe('KeyFilePanel: removing the key file', () => {
     })
     expect(ipc.removeKeyFile).toHaveBeenCalledWith('my password 123', KEY)
     expect(onHasKeyFileChange).toHaveBeenCalledWith(false)
-    expect(onLockChange).toHaveBeenLastCalledWith(true)
-    await screen.findByRole('heading', { name: 'Save your new recovery key' })
-    expect(back().hasAttribute('disabled')).toBe(true)
-
+    expect(onLockChange.mock.calls).toEqual([[true], [false]])
+    expect(onBack).toHaveBeenCalledOnce()
+    expect(toast.success).toHaveBeenCalledExactlyOnceWith('Key file removed')
+    expect(screen.queryByRole('heading', { name: 'Save your new recovery key' })).toBeNull()
     expect(ipc.confirmRecoverySaved).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByLabelText('Recovery key saved somewhere safe'))
-    fireEvent.click(screen.getByRole('button', { name: 'Done' }))
-
-    expect(ipc.confirmRecoverySaved).toHaveBeenCalledOnce()
-    expect(onLockChange).toHaveBeenLastCalledWith(false)
   })
 
   it('reports a key file that could not be chosen and keeps waiting for one', async () => {

@@ -28,7 +28,7 @@ const notvex = vi.hoisted(() => ({
 }))
 
 vi.mock('@/lib/ipc', () => ({ notvex }))
-vi.mock('sonner', () => ({ toast: { error: vi.fn() } }))
+vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
 
 const { toast } = await import('sonner')
 const { SecurityPanel } = await import('@/components/settings/SecurityPanel')
@@ -55,15 +55,13 @@ async function confirmWithPassword(submit: string): Promise<void> {
     target: { value: 'my password 123' }
   })
   await click(submit)
-  fireEvent.click(screen.getByLabelText('Recovery key saved somewhere safe'))
-  await click('Done')
 }
 
 beforeEach(() => {
   ipc.getHasKeyFile.mockResolvedValue({ success: true, data: false })
   ipc.getKdfLevel.mockResolvedValue({ success: true, data: { id: 4, memoryMiB: 256, passes: 3 } })
-  ipc.configureKeyFile.mockResolvedValue({ success: true, data: { mnemonic: MNEMONIC } })
-  ipc.removeKeyFile.mockResolvedValue({ success: true, data: { mnemonic: MNEMONIC } })
+  ipc.configureKeyFile.mockResolvedValue({ success: true, data: null })
+  ipc.removeKeyFile.mockResolvedValue({ success: true, data: null })
   prefsIpc.set.mockResolvedValue({ success: true, data: null })
 })
 
