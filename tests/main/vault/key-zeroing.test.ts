@@ -75,7 +75,7 @@ describe('master key zeroing on vault creation and credential rotation (issues #
     }
   }, 60_000)
 
-  it('rotateVaultCredentials(): zeroes newRawKey even when the PRAGMA rekey to the new key fails (issue #24)', async () => {
+  it('rotateVaultCredentials(): zeroes newRawKey even when copying the database under the new key fails', async () => {
     vaultDir = mkdtempSync(join(tmpdir(), 'notvex-test-'))
     const vaultPath = join(vaultDir, 'test.nvx')
     const originalPassword = 'correct horse battery staple'
@@ -83,8 +83,8 @@ describe('master key zeroing on vault creation and credential rotation (issues #
     await createVault(vaultPath, originalPassword)
 
     const runSpy = forceNextDbRunToFail(
-      (sql) => sql.startsWith('PRAGMA rekey'),
-      'simulated rekey failure'
+      (sql) => sql.startsWith('SELECT sqlcipher_export'),
+      'simulated export failure'
     )
 
     // No verification step here: the only deriveKey() call is newRawKey.
@@ -96,7 +96,7 @@ describe('master key zeroing on vault creation and credential rotation (issues #
     try {
       await expect(
         rotateVaultCredentials('a different correct horse battery staple')
-      ).rejects.toThrow('simulated rekey failure')
+      ).rejects.toThrow('simulated export failure')
     } finally {
       runSpy.mockRestore()
     }
@@ -159,7 +159,7 @@ describe('master key zeroing on vault creation and credential rotation (issues #
     }
   }, 90_000)
 
-  it('changePassword(): zeroes newRawKey even when the PRAGMA rekey to the new key fails (issue #24)', async () => {
+  it('changePassword(): zeroes newRawKey even when copying the database under the new key fails', async () => {
     vaultDir = mkdtempSync(join(tmpdir(), 'notvex-test-'))
     const vaultPath = join(vaultDir, 'test.nvx')
     const originalPassword = 'correct horse battery staple'
@@ -167,8 +167,8 @@ describe('master key zeroing on vault creation and credential rotation (issues #
     await createVault(vaultPath, originalPassword)
 
     const runSpy = forceNextDbRunToFail(
-      (sql) => sql.startsWith('PRAGMA rekey'),
-      'simulated rekey failure'
+      (sql) => sql.startsWith('SELECT sqlcipher_export'),
+      'simulated export failure'
     )
 
     const deriveKeySpy = vi.mocked(deriveKey)
@@ -179,7 +179,7 @@ describe('master key zeroing on vault creation and credential rotation (issues #
     try {
       await expect(
         changePassword(originalPassword, 'a different correct horse battery staple')
-      ).rejects.toThrow('simulated rekey failure')
+      ).rejects.toThrow('simulated export failure')
     } finally {
       runSpy.mockRestore()
     }
@@ -244,7 +244,7 @@ describe('master key zeroing on vault creation and credential rotation (issues #
     }
   }, 90_000)
 
-  it('configureKeyFile(): zeroes newRawKey even when the PRAGMA rekey to the new key fails (issue #24)', async () => {
+  it('configureKeyFile(): zeroes newRawKey even when copying the database under the new key fails', async () => {
     vaultDir = mkdtempSync(join(tmpdir(), 'notvex-test-'))
     const vaultPath = join(vaultDir, 'test.nvx')
     const originalPassword = 'correct horse battery staple'
@@ -252,8 +252,8 @@ describe('master key zeroing on vault creation and credential rotation (issues #
     await createVault(vaultPath, originalPassword)
 
     const runSpy = forceNextDbRunToFail(
-      (sql) => sql.startsWith('PRAGMA rekey'),
-      'simulated rekey failure'
+      (sql) => sql.startsWith('SELECT sqlcipher_export'),
+      'simulated export failure'
     )
 
     const deriveKeySpy = vi.mocked(deriveKey)
@@ -264,7 +264,7 @@ describe('master key zeroing on vault creation and credential rotation (issues #
     const keyFileContents = randomBytes(32)
     try {
       await expect(configureKeyFile(originalPassword, keyFileContents)).rejects.toThrow(
-        'simulated rekey failure'
+        'simulated export failure'
       )
     } finally {
       runSpy.mockRestore()
@@ -330,7 +330,7 @@ describe('master key zeroing on vault creation and credential rotation (issues #
     }
   }, 90_000)
 
-  it('removeKeyFile(): zeroes newRawKey even when the PRAGMA rekey to the new key fails (issue #24)', async () => {
+  it('removeKeyFile(): zeroes newRawKey even when copying the database under the new key fails', async () => {
     vaultDir = mkdtempSync(join(tmpdir(), 'notvex-test-'))
     const vaultPath = join(vaultDir, 'test.nvx')
     const originalPassword = 'correct horse battery staple'
@@ -342,8 +342,8 @@ describe('master key zeroing on vault creation and credential rotation (issues #
     await configureKeyFile(originalPassword, keyFileContents)
 
     const runSpy = forceNextDbRunToFail(
-      (sql) => sql.startsWith('PRAGMA rekey'),
-      'simulated rekey failure'
+      (sql) => sql.startsWith('SELECT sqlcipher_export'),
+      'simulated export failure'
     )
 
     const deriveKeySpy = vi.mocked(deriveKey)
@@ -353,7 +353,7 @@ describe('master key zeroing on vault creation and credential rotation (issues #
 
     try {
       await expect(removeKeyFile(originalPassword, keyFileContents)).rejects.toThrow(
-        'simulated rekey failure'
+        'simulated export failure'
       )
     } finally {
       runSpy.mockRestore()

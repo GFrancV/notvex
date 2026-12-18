@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 
+import type sqlite3 from '@journeyapps/sqlcipher'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { createNote, getNote } from '@main/vault/db/queries'
@@ -29,7 +30,7 @@ describe('note write races a credential rotation (issue #25 — characterization
     vaultDir = undefined
   })
 
-  it('the racing note becomes undecryptable once changePassword() completes', async () => {
+  it('the racing note is lost once changePassword() completes', async () => {
     vaultDir = mkdtempSync(join(tmpdir(), 'notvex-test-'))
     const vaultPath = join(vaultDir, 'test.nvx')
     const oldPassword = 'correct horse battery staple'
@@ -37,8 +38,8 @@ describe('note write races a credential rotation (issue #25 — characterization
 
     await createVault(vaultPath, oldPassword)
 
-    const liveDb = getDb()
-    const originalRun = liveDb.run.bind(liveDb)
+    const proto = Object.getPrototypeOf(getDb()) as sqlite3.Database
+    const originalRun = proto.run
 
     let markWindowReached!: () => void
     const windowReached = new Promise<void>((resolve) => {
@@ -49,17 +50,21 @@ describe('note write races a credential rotation (issue #25 — characterization
       releaseWindow = resolve
     })
 
-    // Held at wal_checkpoint(FULL): the rekey and reencryptNotes()'s COMMIT are done but masterKey
-    // is still the old key, so a write here is too late to be re-encrypted and uses the stale key.
-    const runSpy = vi.spyOn(liveDb, 'run').mockImplementation((sql: string, ...rest: unknown[]) => {
+    // Held at the rotated copy's wal_checkpoint(FULL): the copy is taken and its COMMIT done, but
+    // the session still holds the previous database, so a write here lands where the swap drops it.
+    const runSpy = vi.spyOn(proto, 'run').mockImplementation(function (
+      this: sqlite3.Database,
+      sql: string,
+      ...rest: unknown[]
+    ) {
       if (typeof sql === 'string' && sql === 'PRAGMA wal_checkpoint(FULL)') {
         markWindowReached()
         void windowGate.then(() => {
-          originalRun(sql, ...(rest as Parameters<typeof originalRun>))
+          originalRun.call(this, sql, ...(rest as Parameters<typeof originalRun>))
         })
-        return liveDb
+        return this
       }
-      return originalRun(sql, ...(rest as Parameters<typeof originalRun>))
+      return originalRun.call(this, sql, ...(rest as Parameters<typeof originalRun>))
     })
 
     try {
@@ -77,9 +82,8 @@ describe('note write races a credential rotation (issue #25 — characterization
       releaseWindow()
       await rotation
 
-      // masterKey is now the new key, but this note was encrypted under the old one after
-      // reencryptNotes()'s SELECT, so it can't be decrypted.
-      await expect(getNote(getDb(), racingNote.id, getNoteKey())).rejects.toThrow()
+      // The note went to the database the session dropped, after the copy was taken.
+      await expect(getNote(getDb(), racingNote.id, getNoteKey())).resolves.toBeNull()
     } finally {
       runSpy.mockRestore()
     }

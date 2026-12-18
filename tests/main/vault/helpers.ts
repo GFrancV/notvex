@@ -162,24 +162,29 @@ export const ROTATION_CASES: RotationCase[] = [
   }
 ]
 
-// Fails the next `times` liveDb.run() calls matching matchSql; all others pass through.
-// The caller restores the spy.
+// Fails the next `times` run() calls matching matchSql, on any connection: a rotation runs some
+// of its statements on the copy it builds, not the session's. All others pass through. The caller
+// restores the spy.
 export function forceNextDbRunToFail(
   matchSql: (sql: string) => boolean,
   errorMessage: string,
   times = 1
 ): ReturnType<typeof vi.spyOn> {
-  const liveDb = getDb()
-  const originalRun = liveDb.run.bind(liveDb)
+  const proto = Object.getPrototypeOf(getDb()) as sqlite3.Database
+  const originalRun = proto.run
   let remaining = times
-  return vi.spyOn(liveDb, 'run').mockImplementation((sql: string, ...rest: unknown[]) => {
+  return vi.spyOn(proto, 'run').mockImplementation(function (
+    this: sqlite3.Database,
+    sql: string,
+    ...rest: unknown[]
+  ) {
     const callback = rest[rest.length - 1] as (err: Error | null) => void
     if (typeof sql === 'string' && remaining > 0 && matchSql(sql)) {
       remaining -= 1
       callback(new Error(errorMessage))
-      return liveDb
+      return this
     }
-    return originalRun(sql, ...(rest as Parameters<typeof originalRun>[]))
+    return originalRun.call(this, sql, ...(rest as Parameters<typeof originalRun>[]))
   })
 }
 

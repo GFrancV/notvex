@@ -46,7 +46,7 @@ vi.mock('@main/vault/memlock', async (importOriginal) => {
   return { allocSecure: vi.fn(actual.allocSecure), freeSecure: vi.fn(actual.freeSecure) }
 })
 
-describe('credential rotation rollback (issues #17, #23, #39)', () => {
+describe('a failed credential rotation', () => {
   let vaultDir: string | undefined
 
   afterEach(async () => {
@@ -63,10 +63,9 @@ describe('credential rotation rollback (issues #17, #23, #39)', () => {
     vaultDir = undefined
   })
 
-  // The notes are deliberately NOT synced before rotating: the rotation must
-  // persist them itself before mutating anything, since its rollback closes
-  // the session without packing.
-  it('rotateVaultCredentials(): rolls back by closing the vault, which reopens with the original password and every note (issue #17)', async () => {
+  // The notes are deliberately NOT synced before rotating: closing packs the session, so the
+  // file it writes must still be on the original key.
+  it('rotateVaultCredentials(): a failed rotation keeps the vault open, and after closing it the original password opens every note', async () => {
     vaultDir = mkdtempSync(join(tmpdir(), 'notvex-test-'))
     const vaultPath = join(vaultDir, 'test.nvx')
     const originalPassword = 'correct horse battery staple'
@@ -93,7 +92,8 @@ describe('credential rotation rollback (issues #17, #23, #39)', () => {
       runSpy.mockRestore()
     }
 
-    expect(isVaultOpen()).toBe(false)
+    expect(isVaultOpen()).toBe(true)
+    await closeVault()
     expect(existsSync(vaultPath + '.bak')).toBe(false)
     const reopened = await openVault(vaultPath, originalPassword)
     expect(reopened).not.toBeNull()
@@ -140,6 +140,8 @@ describe('credential rotation rollback (issues #17, #23, #39)', () => {
       runSpy.mockRestore()
     }
 
+    expect(isVaultOpen()).toBe(true)
+    await closeVault()
     expect(readContainer(readFileSync(vaultPath)).kdfTier).toBe(7)
     await expect(openVault(vaultPath, password)).resolves.not.toBeNull()
     await closeVault()
@@ -157,8 +159,8 @@ describe('credential rotation rollback (issues #17, #23, #39)', () => {
     // What an older version leaves on disk (see recovery-without-key-file.test.ts).
     await dbRun(getDb(), 'UPDATE vault_meta SET version = 1 WHERE id = 1')
 
-    // After COMMIT the open database already holds the new marker, so only the rollback keeps it
-    // off disk.
+    // The new marker is only ever written to the rotated copy, so neither the session nor the
+    // file it packs on close may carry it.
     const runSpy = forceNextDbRunToFail(
       (sql) => sql === 'PRAGMA wal_checkpoint(FULL)',
       'simulated checkpoint failure'
@@ -171,7 +173,9 @@ describe('credential rotation rollback (issues #17, #23, #39)', () => {
       runSpy.mockRestore()
     }
 
-    expect(isVaultOpen()).toBe(false)
+    expect(isVaultOpen()).toBe(true)
+    expect(await recoveryKeyNeedsReissue()).toBe(true)
+    await closeVault()
     await openVault(vaultPath, password, keyFile)
     expect(await recoveryKeyNeedsReissue()).toBe(true)
   }, 90_000)
@@ -199,43 +203,41 @@ describe('credential rotation rollback (issues #17, #23, #39)', () => {
       runSpy.mockRestore()
     }
 
-    expect(isVaultOpen()).toBe(false)
+    expect(isVaultOpen()).toBe(true)
+    await closeVault()
     await expect(openVault(vaultPath, password, keyFile)).resolves.not.toBeNull()
     await closeVault()
     await expect(openVaultWithRecovery(vaultPath, mnemonic)).resolves.not.toBeNull()
   }, 90_000)
 
-  // The rekey sits inside the rollback try, so its failure must close the
-  // session. isVaultOpen() is the assertion that matters: the mocked rekey
-  // never actually re-keys the connection, so the reopen check alone would
-  // pass either way.
   it.each(ROTATION_CASES)(
-    '$name(): runs the rollback, closing the vault, when the PRAGMA rekey to the new key fails (issue #39)',
+    '$name(): keeps the vault open on the previous key when copying the database under the new key fails',
     async ({ prepare }) => {
       vaultDir = mkdtempSync(join(tmpdir(), 'notvex-test-'))
       const vaultPath = join(vaultDir, 'test.nvx')
       const { rotate, reopenWithOriginal } = await prepare(vaultPath)
 
       const runSpy = forceNextDbRunToFail(
-        (sql) => sql.startsWith('PRAGMA rekey'),
-        'simulated rekey failure'
+        (sql) => sql.startsWith('SELECT sqlcipher_export'),
+        'simulated export failure'
       )
       try {
-        await expect(rotate()).rejects.toThrow('simulated rekey failure')
+        await expect(rotate()).rejects.toThrow('simulated export failure')
       } finally {
         runSpy.mockRestore()
       }
 
-      expect(isVaultOpen()).toBe(false)
+      expect(isVaultOpen()).toBe(true)
+      await closeVault()
       expect(await reopenWithOriginal()).not.toBeNull()
     },
     90_000
   )
 
   // storeKey(newRawKey) runs before the new container is written, so an
-  // allocation failure there must roll back over an intact file on disk.
+  // allocation failure there leaves an intact file on disk.
   it.each(ROTATION_CASES)(
-    '$name(): rolls back cleanly when allocating the new secure key fails before the new container is written (issue #23)',
+    '$name(): keeps the vault open when allocating the new secure key fails before the new container is written',
     async ({ prepare, deriveKeyCalls }) => {
       vaultDir = mkdtempSync(join(tmpdir(), 'notvex-test-'))
       const vaultPath = join(vaultDir, 'test.nvx')
@@ -253,7 +255,8 @@ describe('credential rotation rollback (issues #17, #23, #39)', () => {
       // storeKey() threw before its own memzero(rawKey): only the outer
       // finally is left to wipe newRawKey.
       expectNewRawKeyZeroed(deriveKeySpy, memzeroSpy, deriveKeyCalls)
-      expect(isVaultOpen()).toBe(false)
+      expect(isVaultOpen()).toBe(true)
+      await closeVault()
       expect(await reopenWithOriginal()).not.toBeNull()
     },
     90_000
@@ -307,9 +310,9 @@ describe('credential rotation rollback (issues #17, #23, #39)', () => {
 
   // commitRotatedContainer() allocates the new secure key before
   // writing anything, so when the write itself fails that key must be freed
-  // (and thus wiped) before the rollback runs.
+  // (and thus wiped).
   it.each(ROTATION_CASES)(
-    '$name(): frees the new secure key and rolls back when writing the new container fails (issue #23)',
+    '$name(): frees the new secure key and keeps the vault open when writing the new container fails',
     async ({ prepare }) => {
       vaultDir = mkdtempSync(join(tmpdir(), 'notvex-test-'))
       const vaultPath = join(vaultDir, 'test.nvx')
@@ -329,17 +332,18 @@ describe('credential rotation rollback (issues #17, #23, #39)', () => {
       expect(freeSpy.mock.calls.some(([buf]) => buf === newSecureKey)).toBe(true)
       expect(Array.from(newSecureKey).every((byte) => byte === 0)).toBe(true)
 
-      expect(isVaultOpen()).toBe(false)
+      expect(isVaultOpen()).toBe(true)
       rmSync(vaultPath + '.tmp', { recursive: true })
+      await closeVault()
       expect(await reopenWithOriginal()).not.toBeNull()
     },
     90_000
   )
 
-  // The note is deliberately NOT synced first: the rollback closes without packing (see
-  // rollbackCredentialRotation()), so this proves the rotation packed pending writes first.
+  // The note is deliberately NOT synced first, and closing packs the session: both the open
+  // session and the file it packs must still be on the previous key.
   it.each(ROTATION_CASES)(
-    '$name(): a failed write keeps the previous credentials, the same words and unsynced notes',
+    '$name(): a failed write keeps the vault open on the previous credentials, the same words and every note',
     async ({ prepare }) => {
       vaultDir = mkdtempSync(join(tmpdir(), 'notvex-test-'))
       const vaultPath = join(vaultDir, 'test.nvx')
@@ -353,9 +357,10 @@ describe('credential rotation rollback (issues #17, #23, #39)', () => {
       failNextContainerWrite(vaultPath)
       await expect(rotate()).rejects.toThrow()
 
-      // The session can't safely continue after this rollback.
-      expect(isVaultOpen()).toBe(false)
+      expect(isVaultOpen()).toBe(true)
+      expect((await getNote(getDb(), note.id, getNoteKey()))?.content).toBe('unsynced body')
       rmSync(vaultPath + '.tmp', { recursive: true })
+      await closeVault()
       expect(await reopenWithOriginal()).not.toBeNull()
       const reopened = await getNote(getDb(), note.id, getNoteKey())
       expect(reopened?.content).toBe('unsynced body')
