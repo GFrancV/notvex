@@ -129,6 +129,8 @@ describe('credential changes on a v2 vault', () => {
   it('a password change leaves nothing deleted before deletions were wiped in the vault file', async () => {
     const { vaultPath } = await newVault()
     await dbRun(getDb(), 'PRAGMA secure_delete=OFF')
+    // A tag still in use: proves the scan below reads the file, not bytes decrypted wrongly.
+    await createTag(getDb(), { name: 'live-tag-control', color: 'blue' })
     const tag = await createTag(getDb(), { name: 'deleted-tag-residue', color: 'red' })
     await deleteTag(getDb(), tag.id)
     await closeVault()
@@ -140,6 +142,7 @@ describe('credential changes on a v2 vault', () => {
     const after = packedDbPlaintext(vaultPath, NEW_PASSWORD)
 
     expect(before.includes('deleted-tag-residue')).toBe(true)
+    expect(after.includes('live-tag-control')).toBe(true)
     expect(after.includes('deleted-tag-residue')).toBe(false)
   }, 90_000)
 

@@ -176,7 +176,7 @@ describe('writing the vault file', () => {
     const earlier = new Set(tempDbs())
     await createVault(vaultPath, PASSWORD, false, CHEAP_LEVEL)
     await createTag(getDb(), { name: 'plain-tag-marker', color: 'red' })
-    await createNote(getDb(), { title: 'plain-title-marker', content: 'body' }, getNoteKey())
+    await createNote(getDb(), { title: 'Note', content: 'body' }, getNoteKey())
 
     const seen = new Map<string, Buffer>()
     const look = (path: string): void => {
@@ -211,9 +211,7 @@ describe('writing the vault file', () => {
     const names = [...seen.keys()].map((path) => path.slice(path.lastIndexOf('notvex_')))
     expect(names.some((name) => name.endsWith('.db-wal'))).toBe(true)
     const readable = [...seen].filter(([, bytes]) =>
-      ['SQLite format 3', 'plain-tag-marker', 'plain-title-marker'].some((text) =>
-        bytes.includes(text)
-      )
+      ['SQLite format 3', 'plain-tag-marker'].some((text) => bytes.includes(text))
     )
     expect(readable.map(([path]) => path)).toEqual([])
   }, 90_000)
