@@ -1,10 +1,20 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 
+import type sqlite3 from '@journeyapps/sqlcipher'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { changePassword, closeVault, createVault, isVaultOpen, openVault } from '@main/vault/engine'
+import { createNote, createTag } from '@main/vault/db/queries'
+import {
+  changePassword,
+  closeVault,
+  createVault,
+  getDb,
+  getNoteKey,
+  isVaultOpen,
+  openVault
+} from '@main/vault/engine'
 
 const PASSWORD = 'correct horse battery staple'
 const NEW_PASSWORD = 'a different correct horse battery staple'
@@ -13,7 +23,11 @@ const CHEAP_LEVEL = 7
 
 // Stands in for a disk that hands back other bytes than it was given (reading a vault's .tmp
 // returns its bytes with one bit flipped), and records every fsync and rename by path.
-const disk = vi.hoisted(() => ({ corruptTmpReads: false, events: [] as string[] }))
+const disk = vi.hoisted(() => ({
+  corruptTmpReads: false,
+  events: [] as string[],
+  beforeUnlink: undefined as ((path: string) => void) | undefined
+}))
 vi.mock('fs', async (importOriginal) => {
   const actual = await importOriginal<typeof import('fs')>()
   const pathOfFd = new Map<number, string>()
@@ -37,7 +51,11 @@ vi.mock('fs', async (importOriginal) => {
     disk.events.push(`rename ${from}`)
     actual.renameSync(from, to)
   }
-  const mocked = { readFileSync, openSync, fsyncSync, renameSync }
+  const unlinkSync = (path: string): void => {
+    disk.beforeUnlink?.(path)
+    actual.unlinkSync(path)
+  }
+  const mocked = { readFileSync, openSync, fsyncSync, renameSync, unlinkSync }
   return { ...actual, ...mocked, default: { ...actual, ...mocked } }
 })
 
@@ -47,6 +65,7 @@ describe('writing the vault file', () => {
   afterEach(async () => {
     disk.corruptTmpReads = false
     disk.events = []
+    disk.beforeUnlink = undefined
     await closeVault()
     if (vaultDir) rmSync(vaultDir, { recursive: true, force: true })
     vaultDir = undefined
@@ -103,4 +122,59 @@ describe('writing the vault file', () => {
     },
     90_000
   )
+
+  // SQLite writes its files from native code, out of reach of any fs spy, so they are read at the
+  // rotation's fullest moment instead: the rotated copy's checkpoint, with its WAL still full of
+  // re-encrypted notes. Whatever the app itself deletes is read just before it goes.
+  it('every file a password change leaves on disk, even for a moment, is encrypted', async () => {
+    vaultDir = mkdtempSync(join(tmpdir(), 'notvex-test-'))
+    const vaultPath = join(vaultDir, 'test.nvx')
+    const tempDbs = (): string[] =>
+      readdirSync(tmpdir())
+        .filter((name) => name.startsWith('notvex_'))
+        .map((name) => join(tmpdir(), name))
+    const earlier = new Set(tempDbs())
+    await createVault(vaultPath, PASSWORD, false, CHEAP_LEVEL)
+    await createTag(getDb(), { name: 'plain-tag-marker', color: 'red' })
+    await createNote(getDb(), { title: 'plain-title-marker', content: 'body' }, getNoteKey())
+
+    const seen = new Map<string, Buffer>()
+    const look = (path: string): void => {
+      try {
+        seen.set(path, readFileSync(path))
+      } catch {
+        /* gone already */
+      }
+    }
+    const lookAtAll = (): void => {
+      for (const path of tempDbs()) if (!earlier.has(path)) look(path)
+      for (const name of readdirSync(vaultDir!)) look(join(vaultDir!, name))
+    }
+    disk.beforeUnlink = look
+    const proto = Object.getPrototypeOf(getDb()) as sqlite3.Database
+    const originalRun = proto.run
+    const runSpy = vi.spyOn(proto, 'run').mockImplementation(function (
+      this: sqlite3.Database,
+      sql: string,
+      ...rest: unknown[]
+    ) {
+      if (sql === 'PRAGMA wal_checkpoint(FULL)') lookAtAll()
+      return originalRun.call(this, sql, ...(rest as Parameters<typeof originalRun>))
+    })
+    try {
+      await changePassword(PASSWORD, NEW_PASSWORD)
+    } finally {
+      runSpy.mockRestore()
+    }
+    lookAtAll()
+
+    const names = [...seen.keys()].map((path) => path.slice(path.lastIndexOf('notvex_')))
+    expect(names.some((name) => name.endsWith('.db-wal'))).toBe(true)
+    const readable = [...seen].filter(([, bytes]) =>
+      ['SQLite format 3', 'plain-tag-marker', 'plain-title-marker'].some((text) =>
+        bytes.includes(text)
+      )
+    )
+    expect(readable.map(([path]) => path)).toEqual([])
+  }, 90_000)
 })
