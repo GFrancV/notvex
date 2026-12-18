@@ -880,6 +880,7 @@ async function rotateMasterKey(params: {
       }
 
       await dbRun(rotated, 'PRAGMA wal_checkpoint(FULL)')
+      await verifyRotatedCopy(open, rotated, newNoteKey)
 
       const containerBytes = buildContainer({
         head,
@@ -889,6 +890,7 @@ async function rotateMasterKey(params: {
         recoveryPublicKey,
         dbBytes: readFileSync(rotatedPath)
       })
+      verifyBuiltContainer(containerBytes, passwordDerived, newMasterKey, params.keyFileContents)
       await commitRotatedContainer(open, containerBytes, newMasterKey, params.hasKeyFile, {
         recoveryPublicKey,
         db: rotated,
@@ -1072,6 +1074,79 @@ async function doCloseVault(): Promise<{ packFailed: boolean }> {
   freeSessionKeys(open.keys)
   releaseLock()
   return { packFailed }
+}
+
+const COPY_UNVERIFIED = "Couldn't re-encrypt the vault: the new copy didn't match it"
+
+// Nothing replaces the vault until the copy has been read back: fully checkpointed into its
+// file, sound, and holding every row the session does, each note's text the same under the new
+// key. Notes carry no AAD, so decrypting alone wouldn't catch two notes' texts swapped.
+async function verifyRotatedCopy(
+  open: OpenVault,
+  rotated: sqlite3.Database,
+  newNoteKey: Uint8Array
+): Promise<void> {
+  const checkpoint = await dbGet<{ log: number; checkpointed: number }>(
+    rotated,
+    'PRAGMA wal_checkpoint(PASSIVE)'
+  )
+  const integrity = await dbGet<{ integrity_check: string }>(rotated, 'PRAGMA integrity_check')
+  if (checkpoint?.log !== checkpoint?.checkpointed || integrity?.integrity_check !== 'ok') {
+    throw new Error(COPY_UNVERIFIED)
+  }
+
+  for (const sql of [
+    'SELECT * FROM tags ORDER BY id',
+    'SELECT * FROM note_tags ORDER BY note_id, tag_id',
+    'SELECT id, is_pinned, is_trashed, created_at, updated_at, trashed_at FROM notes ORDER BY id'
+  ]) {
+    const [was, now] = await Promise.all([dbAll(open.db, sql), dbAll(rotated, sql)])
+    if (JSON.stringify(was) !== JSON.stringify(now)) throw new Error(COPY_UNVERIFIED)
+  }
+
+  const sql = 'SELECT id, title, title_iv, content, content_iv FROM notes ORDER BY id'
+  const [was, now] = await Promise.all([dbAll<RawNote>(open.db, sql), dbAll<RawNote>(rotated, sql)])
+  const text = (note: RawNote, key: Uint8Array): string[] => [
+    decryptField(new Uint8Array(note.title), new Uint8Array(note.title_iv), key),
+    decryptField(new Uint8Array(note.content), new Uint8Array(note.content_iv), key)
+  ]
+  try {
+    for (const [i, note] of was.entries()) {
+      const [title, content] = text(note, open.keys.noteKey)
+      const [newTitle, newContent] = text(now[i], newNoteKey)
+      if (title !== newTitle || content !== newContent) throw new Error(COPY_UNVERIFIED)
+    }
+  } catch {
+    throw new Error(COPY_UNVERIFIED)
+  }
+}
+
+// Opens the new file the way unlocking will, before it replaces the vault.
+function verifyBuiltContainer(
+  bytes: Buffer,
+  passwordDerived: Uint8Array,
+  masterKey: Uint8Array,
+  keyFileContents: Uint8Array | undefined
+): void {
+  const container = readContainer(bytes)
+  const paramsKey = kdf(passwordDerived, 'params')
+  const params = openParams(container, paramsKey)
+  memzero(paramsKey)
+  const macKey = kdf(masterKey, 'file-mac')
+  const trailerValid = verifyTrailer(bytes, macKey)
+  memzero(macKey)
+
+  let derived: Uint8Array | null = null
+  try {
+    derived = params
+      ? deriveMasterKey(passwordDerived, container.fileId, params.factorTypes, keyFileContents)
+      : null
+    if (!trailerValid || !derived || !timingSafeEqual(derived, masterKey)) {
+      throw new Error(COPY_UNVERIFIED)
+    }
+  } finally {
+    if (derived) memzero(derived)
+  }
 }
 
 // Re-encrypts every note under newKey inside the caller's open transaction.

@@ -3,9 +3,10 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 
+import type sqlite3 from '@journeyapps/sqlcipher'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { createNote, dbRun, getNote } from '@main/vault/db/queries'
+import { createNote, createTag, dbRun, getNote } from '@main/vault/db/queries'
 import { readContainer } from '@main/vault/container'
 import { deriveKey, memzero } from '@main/vault/crypto'
 import { allocSecure, freeSecure } from '@main/vault/memlock'
@@ -369,4 +370,107 @@ describe('a failed credential rotation', () => {
     },
     90_000
   )
+
+  // Rigs the copy a rotation builds right before its checkpoint: after its notes are
+  // re-encrypted, before anything can be written from it.
+  function corruptRotatedCopy(sql: string): ReturnType<typeof vi.spyOn> {
+    const proto = Object.getPrototypeOf(getDb()) as sqlite3.Database
+    const originalRun = proto.run
+    let done = false
+    return vi.spyOn(proto, 'run').mockImplementation(function (
+      this: sqlite3.Database,
+      statement: string,
+      ...rest: unknown[]
+    ) {
+      if (!done && statement === 'PRAGMA wal_checkpoint(FULL)') {
+        done = true
+        this.serialize(() => {
+          originalRun.call(this, sql)
+          originalRun.call(this, statement, ...(rest as Parameters<typeof originalRun>))
+        })
+        return this
+      }
+      return originalRun.call(this, statement, ...(rest as Parameters<typeof originalRun>))
+    })
+  }
+
+  it.each([
+    {
+      flaw: 'a note missing',
+      sql: 'DELETE FROM notes WHERE rowid = (SELECT min(rowid) FROM notes)'
+    },
+    {
+      flaw: 'a note that no longer decrypts',
+      sql: 'UPDATE notes SET content = randomblob(64) WHERE rowid = (SELECT min(rowid) FROM notes)'
+    },
+    {
+      flaw: "one note holding another's text",
+      sql: 'UPDATE notes SET (content, content_iv) = (SELECT content, content_iv FROM notes AS other WHERE other.id <> notes.id)'
+    },
+    { flaw: 'a tag missing', sql: 'DELETE FROM tags' }
+  ])(
+    'a rotation whose copy has $flaw never replaces the vault, which stays open',
+    async ({ sql }) => {
+      vaultDir = mkdtempSync(join(tmpdir(), 'notvex-test-'))
+      const vaultPath = join(vaultDir, 'test.nvx')
+      const password = 'correct horse battery staple'
+      // 10 is the lightest tier; the level plays no part in the check.
+      await createVault(vaultPath, password, false, 10)
+      const first = await createNote(getDb(), { title: 'First', content: 'one' }, getNoteKey())
+      await createNote(getDb(), { title: 'Second', content: 'two' }, getNoteKey())
+      await createTag(getDb(), { name: 'kept', color: 'blue' })
+      await closeVault()
+      await openVault(vaultPath, password)
+      const onDisk = readFileSync(vaultPath)
+
+      const spy = corruptRotatedCopy(sql)
+      try {
+        await expect(
+          changePassword(password, 'a different correct horse battery staple')
+        ).rejects.toThrow("Couldn't re-encrypt the vault")
+      } finally {
+        spy.mockRestore()
+      }
+
+      expect(readFileSync(vaultPath).equals(onDisk)).toBe(true)
+      expect(isVaultOpen()).toBe(true)
+      expect((await getNote(getDb(), first.id, getNoteKey()))?.content).toBe('one')
+    },
+    90_000
+  )
+
+  it('a rotation whose checkpoint leaves pages out of the copy never replaces the vault', async () => {
+    vaultDir = mkdtempSync(join(tmpdir(), 'notvex-test-'))
+    const vaultPath = join(vaultDir, 'test.nvx')
+    const password = 'correct horse battery staple'
+    await createVault(vaultPath, password, false, 10)
+    await closeVault()
+    await openVault(vaultPath, password)
+    const onDisk = readFileSync(vaultPath)
+    const proto = Object.getPrototypeOf(getDb()) as sqlite3.Database
+    const originalGet = proto.get
+    const spy = vi.spyOn(proto, 'get').mockImplementation(function (
+      this: sqlite3.Database,
+      statement: string,
+      ...rest: unknown[]
+    ) {
+      if (statement === 'PRAGMA wal_checkpoint(PASSIVE)') {
+        const callback = rest[rest.length - 1] as (err: Error | null, row: unknown) => void
+        callback(null, { busy: 0, log: 5, checkpointed: 3 })
+        return this
+      }
+      return originalGet.call(this, statement, ...(rest as Parameters<typeof originalGet>))
+    })
+
+    try {
+      await expect(
+        changePassword(password, 'a different correct horse battery staple')
+      ).rejects.toThrow("Couldn't re-encrypt the vault")
+    } finally {
+      spy.mockRestore()
+    }
+
+    expect(readFileSync(vaultPath).equals(onDisk)).toBe(true)
+    expect(isVaultOpen()).toBe(true)
+  }, 90_000)
 })

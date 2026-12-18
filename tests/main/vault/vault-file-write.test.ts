@@ -66,8 +66,15 @@ vi.mock('fs', async (importOriginal) => {
   return { ...actual, ...mocked, default: { ...actual, ...mocked } }
 })
 
-// Every temporary database the app creates, so a test can check none is left behind.
-const tempDbs = vi.hoisted(() => ({ created: [] as string[] }))
+// Every temporary database the app creates, so a test can check none is left behind. A test can
+// also have the corruptWrite-th container built, counting from 0, come out with the byte at
+// flipAt flipped (a negative offset counts from the end).
+const tempDbs = vi.hoisted(() => ({
+  created: [] as string[],
+  writes: 0,
+  corruptWrite: undefined as number | undefined,
+  flipAt: 0
+}))
 vi.mock('@main/vault/container', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@main/vault/container')>()
   return {
@@ -76,6 +83,14 @@ vi.mock('@main/vault/container', async (importOriginal) => {
       const path = actual.makeTempDbPath()
       tempDbs.created.push(path)
       return path
+    },
+    writeContainer: (input: Parameters<typeof actual.writeContainer>[0]): Buffer => {
+      const bytes = actual.writeContainer(input)
+      if (tempDbs.writes++ === tempDbs.corruptWrite) {
+        const at = tempDbs.flipAt < 0 ? bytes.length + tempDbs.flipAt : tempDbs.flipAt
+        bytes[at] ^= 0x01
+      }
+      return bytes
     }
   }
 })
@@ -88,6 +103,7 @@ describe('writing the vault file', () => {
     disk.corruptTmpRead = undefined
     disk.events = []
     disk.beforeUnlink = undefined
+    tempDbs.corruptWrite = undefined
     await closeVault()
     if (vaultDir) rmSync(vaultDir, { recursive: true, force: true })
     vaultDir = undefined
@@ -237,6 +253,37 @@ describe('writing the vault file', () => {
       expect(tempDbs.created.length).toBeGreaterThan(1)
       expect(left).toEqual([])
       expect(readdirSync(vaultDir)).toEqual(['test.nvx'])
+    },
+    90_000
+  )
+
+  it.each([
+    { part: 'its trailer', flipAt: -1 },
+    // The fixed head is 42 bytes; the params block follows it.
+    { part: 'its params block', flipAt: 60 }
+  ])(
+    'a credential change whose new file fails its own checks at $part never replaces the vault',
+    async ({ flipAt }) => {
+      vaultDir = mkdtempSync(join(tmpdir(), 'notvex-test-'))
+      const vaultPath = join(vaultDir, 'test.nvx')
+      tempDbs.created = []
+      await createVault(vaultPath, PASSWORD, false, CHEAP_LEVEL)
+      await closeVault()
+      await openVault(vaultPath, PASSWORD)
+      const onDisk = readFileSync(vaultPath)
+      tempDbs.writes = 0
+      tempDbs.corruptWrite = ROTATED_WRITE
+      tempDbs.flipAt = flipAt
+
+      await expect(changePassword(PASSWORD, NEW_PASSWORD)).rejects.toThrow(
+        "Couldn't re-encrypt the vault"
+      )
+      tempDbs.corruptWrite = undefined
+
+      expect(readFileSync(vaultPath).equals(onDisk)).toBe(true)
+      expect(isVaultOpen()).toBe(true)
+      expect(existsSync(vaultPath + '.tmp')).toBe(false)
+      expect(tempDbs.created.filter((path) => existsSync(path))).toHaveLength(1)
     },
     90_000
   )

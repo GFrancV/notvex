@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'fs'
+import { mkdtempSync, readFileSync, rmSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 
@@ -30,13 +30,14 @@ describe('note write races a credential rotation (issue #25 — characterization
     vaultDir = undefined
   })
 
-  it('the racing note is lost once changePassword() completes', async () => {
+  it('a note written mid-rotation makes the rotation fail, and the note stays in the session', async () => {
     vaultDir = mkdtempSync(join(tmpdir(), 'notvex-test-'))
     const vaultPath = join(vaultDir, 'test.nvx')
     const oldPassword = 'correct horse battery staple'
     const newPassword = 'a different correct horse battery staple'
 
     await createVault(vaultPath, oldPassword)
+    const onDisk = readFileSync(vaultPath)
 
     const proto = Object.getPrototypeOf(getDb()) as sqlite3.Database
     const originalRun = proto.run
@@ -80,10 +81,13 @@ describe('note write races a credential rotation (issue #25 — characterization
       )
 
       releaseWindow()
-      await rotation
 
-      // The note went to the database the session dropped, after the copy was taken.
-      await expect(getNote(getDb(), racingNote.id, getNoteKey())).resolves.toBeNull()
+      // The note landed in the session after the copy was taken, so the copy no longer matches.
+      await expect(rotation).rejects.toThrow("Couldn't re-encrypt the vault")
+      expect((await getNote(getDb(), racingNote.id, getNoteKey()))?.content).toBe(
+        'Written mid-rotation'
+      )
+      expect(readFileSync(vaultPath).equals(onDisk)).toBe(true)
     } finally {
       runSpy.mockRestore()
     }
