@@ -817,8 +817,9 @@ function verifyCurrentCredentials(
 // session keeps its database until the new container is on disk, so a failure leaves it open on
 // the previous key. The new master key is
 // sealed to the vault's recovery key, so its words keep working; newWords replaces that key and
-// returns the new words. The caller holds withVaultLock, has packed pending writes and has
-// verified whatever it requires.
+// returns the new words. beforeReplace runs once the new file is ready and before it replaces the
+// vault; a throw from it fails the change. The caller holds withVaultLock, has packed pending
+// writes and has verified whatever it requires.
 async function rotateMasterKey(params: {
   newPassword: string
   keyFileContents?: Uint8Array
@@ -826,6 +827,7 @@ async function rotateMasterKey(params: {
   metaUpdateSql: string
   hasKeyFile: boolean
   newWords: boolean
+  beforeReplace?: () => void
 }): Promise<string | undefined> {
   const open = requireOpenVault()
   const factorTypes = params.hasKeyFile ? KEY_FILE_FACTOR : 0
@@ -891,6 +893,7 @@ async function rotateMasterKey(params: {
         dbBytes: readFileSync(rotatedPath)
       })
       verifyBuiltContainer(containerBytes, passwordDerived, newMasterKey, params.keyFileContents)
+      params.beforeReplace?.()
       await commitRotatedContainer(open, containerBytes, newMasterKey, params.hasKeyFile, {
         recoveryPublicKey,
         db: rotated,
@@ -917,17 +920,19 @@ export async function changePassword(
   kdfTier?: number
 ): Promise<void> {
   await withVaultLock(() =>
-    doChangePassword(currentPassword, newPassword, keyFileContents, kdfTier, false)
+    doChangePassword(currentPassword, newPassword, keyFileContents, kdfTier)
   )
 }
 
-// New words for the open vault: the previous ones stop opening it.
+// New words for the open vault: the previous ones stop opening it. beforeReplace: see
+// rotateMasterKey.
 export async function replaceRecoveryKey(
   password: string,
-  keyFileContents?: Uint8Array
+  keyFileContents?: Uint8Array,
+  beforeReplace: () => void = () => {}
 ): Promise<{ mnemonic: string }> {
   const mnemonic = await withVaultLock(() =>
-    doChangePassword(password, password, keyFileContents, undefined, true)
+    doChangePassword(password, password, keyFileContents, undefined, beforeReplace)
   )
   return { mnemonic: mnemonic! }
 }
@@ -937,7 +942,8 @@ async function doChangePassword(
   newPassword: string,
   keyFileContents: Uint8Array | undefined,
   kdfTier: number | undefined,
-  newWords: boolean
+  // Given only when the change issues new words.
+  beforeReplace?: () => void
 ): Promise<string | undefined> {
   // The same password means no new one is being chosen (a level change or a new recovery key), so
   // a vault whose password predates the length rule keeps working; authentication alone decides.
@@ -954,16 +960,24 @@ async function doChangePassword(
     kdfTier: kdfTier ?? open.container.kdfTier,
     metaUpdateSql: 'UPDATE vault_meta SET version = 2 WHERE id = 1',
     hasKeyFile: open.hasKeyFile,
-    newWords
+    newWords: beforeReplace !== undefined,
+    beforeReplace
   })
 }
 
-export async function rotateVaultCredentials(newPassword: string): Promise<{ mnemonic: string }> {
-  const mnemonic = await withVaultLock(() => doRotateVaultCredentials(newPassword))
+// beforeReplace: see rotateMasterKey.
+export async function rotateVaultCredentials(
+  newPassword: string,
+  beforeReplace: () => void = () => {}
+): Promise<{ mnemonic: string }> {
+  const mnemonic = await withVaultLock(() => doRotateVaultCredentials(newPassword, beforeReplace))
   return { mnemonic: mnemonic! }
 }
 
-async function doRotateVaultCredentials(newPassword: string): Promise<string | undefined> {
+async function doRotateVaultCredentials(
+  newPassword: string,
+  beforeReplace: () => void
+): Promise<string | undefined> {
   requireNewPasswordLength(newPassword)
   const open = requireOpenVault()
 
@@ -976,7 +990,8 @@ async function doRotateVaultCredentials(newPassword: string): Promise<string | u
     kdfTier: open.container.kdfTier,
     metaUpdateSql: 'UPDATE vault_meta SET has_key_file = 0 WHERE id = 1',
     hasKeyFile: false,
-    newWords: true
+    newWords: true,
+    beforeReplace
   })
 }
 

@@ -13,7 +13,9 @@ import {
   getDb,
   getNoteKey,
   isVaultOpen,
-  openVault
+  openVault,
+  replaceRecoveryKey,
+  rotateVaultCredentials
 } from '@main/vault/engine'
 import { forceNextDbRunToFail } from './helpers'
 
@@ -284,6 +286,61 @@ describe('writing the vault file', () => {
       expect(isVaultOpen()).toBe(true)
       expect(existsSync(vaultPath + '.tmp')).toBe(false)
       expect(tempDbs.created.filter((path) => existsSync(path))).toHaveLength(1)
+    },
+    90_000
+  )
+
+  // Whatever records the new words as unseen must be on disk before they are the only ones.
+  const ISSUING = [
+    {
+      name: 'replaceRecoveryKey',
+      issue: (beforeReplace: () => void): Promise<unknown> =>
+        replaceRecoveryKey(PASSWORD, undefined, beforeReplace)
+    },
+    {
+      name: 'rotateVaultCredentials',
+      issue: (beforeReplace: () => void): Promise<unknown> =>
+        rotateVaultCredentials(NEW_PASSWORD, beforeReplace)
+    }
+  ]
+
+  it.each(ISSUING)(
+    '$name() runs beforeReplace before the new file replaces the vault',
+    async ({ issue }) => {
+      vaultDir = mkdtempSync(join(tmpdir(), 'notvex-test-'))
+      const vaultPath = join(vaultDir, 'test.nvx')
+      await createVault(vaultPath, PASSWORD, false, CHEAP_LEVEL)
+      disk.events = []
+
+      await issue(() => disk.events.push('beforeReplace'))
+
+      const renames = disk.events.filter((e) => e === `rename ${vaultPath}.tmp`)
+      expect(renames).toHaveLength(2)
+      expect(disk.events.indexOf('beforeReplace')).toBeGreaterThan(disk.events.indexOf(renames[0]))
+      expect(disk.events.indexOf('beforeReplace')).toBeLessThan(disk.events.lastIndexOf(renames[1]))
+    },
+    90_000
+  )
+
+  it.each(ISSUING)(
+    '$name() whose beforeReplace throws never replaces the vault',
+    async ({ issue }) => {
+      vaultDir = mkdtempSync(join(tmpdir(), 'notvex-test-'))
+      const vaultPath = join(vaultDir, 'test.nvx')
+      await createVault(vaultPath, PASSWORD, false, CHEAP_LEVEL)
+      await closeVault()
+      await openVault(vaultPath, PASSWORD)
+      const onDisk = readFileSync(vaultPath)
+
+      await expect(
+        issue(() => {
+          throw new Error('EACCES')
+        })
+      ).rejects.toThrow('EACCES')
+
+      expect(readFileSync(vaultPath).equals(onDisk)).toBe(true)
+      expect(isVaultOpen()).toBe(true)
+      expect(existsSync(vaultPath + '.tmp')).toBe(false)
     },
     90_000
   )
