@@ -271,7 +271,7 @@ describe('SecurityPanel: the recovery key row', () => {
     expect(screen.getByRole('heading', { name: 'Generate new recovery key' })).toBeTruthy()
     expect(
       screen.getByText(
-        'If your password may have been seen too, use Change password instead. It also generates a new recovery key.'
+        "If your password may have been seen too, change it as well: a new recovery key doesn't change your password."
       )
     ).toBeTruthy()
     expect(screen.getByLabelText('Current password')).toBeTruthy()
