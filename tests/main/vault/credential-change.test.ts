@@ -12,10 +12,13 @@ import {
   createVault,
   openVault,
   openVaultWithRecovery,
+  getDb,
   removeKeyFile,
   replaceRecoveryKey,
   rotateVaultCredentials
 } from '@main/vault/engine'
+import { createTag, dbRun, deleteTag } from '@main/vault/db/queries'
+import { packedDbPlaintext } from './helpers'
 
 const PASSWORD = 'correct horse battery staple'
 const NEW_PASSWORD = 'a different correct horse battery staple'
@@ -110,5 +113,23 @@ describe('credential changes on a v2 vault', () => {
 
     expect(withPrevious).toBeNull()
     expect(withIssued).not.toBeNull()
+  }, 90_000)
+
+  // Vaults from before secure_delete was turned on still hold what was deleted back then.
+  it('a password change leaves nothing deleted before deletions were wiped in the vault file', async () => {
+    const { vaultPath } = await newVault()
+    await dbRun(getDb(), 'PRAGMA secure_delete=OFF')
+    const tag = await createTag(getDb(), { name: 'deleted-tag-residue', color: 'red' })
+    await deleteTag(getDb(), tag.id)
+    await closeVault()
+    const before = packedDbPlaintext(vaultPath, PASSWORD)
+    await openVault(vaultPath, PASSWORD)
+
+    await changePassword(PASSWORD, NEW_PASSWORD)
+    await closeVault()
+    const after = packedDbPlaintext(vaultPath, NEW_PASSWORD)
+
+    expect(before.includes('deleted-tag-residue')).toBe(true)
+    expect(after.includes('deleted-tag-residue')).toBe(false)
   }, 90_000)
 })

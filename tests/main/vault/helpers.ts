@@ -1,4 +1,4 @@
-import { randomBytes } from 'crypto'
+import { createDecipheriv, randomBytes } from 'crypto'
 import { readFileSync, unlinkSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
@@ -29,10 +29,10 @@ interface RawNoteRow {
 // Reads note titles straight from the packed .nvx on disk, independent of the live session
 // (which would see notes that never reached the file). Derives the keys from the password
 // alone, so it reads only vaults without a key file.
-export async function readNoteTitlesFromPackedContainer(
+function unlockPackedContainer(
   vaultPath: string,
   password: string
-): Promise<Map<string, string>> {
+): { dbBytes: Buffer; dbKey: Uint8Array; noteKey: Uint8Array } {
   const fileBytes = readFileSync(vaultPath)
   const container = readContainer(fileBytes)
   const { params } = getArgon2Params({
@@ -49,10 +49,40 @@ export async function readNoteTitlesFromPackedContainer(
     container.fileId,
     Uint8Array.of(vaultParams.factorTypes)
   )
-  const dbKey = kdf(masterKey, 'sqlcipher')
-  const noteKey = kdf(masterKey, 'note-aead')
+  return {
+    dbBytes: container.dbBytes,
+    dbKey: kdf(masterKey, 'sqlcipher'),
+    noteKey: kdf(masterKey, 'note-aead')
+  }
+}
+
+// SQLCipher 4's defaults: 4096-byte pages, each ending in an 80-byte reserve whose first 16 bytes
+// are the page's AES-256-CBC IV; page 1 starts with the 16-byte salt.
+const PAGE_BYTES = 4096
+const PAGE_RESERVE_BYTES = 80
+
+// Every page of the packed database decrypted, free ones and free space inside pages included:
+// what an exported or queried copy would hide.
+export function packedDbPlaintext(vaultPath: string, password: string): Buffer {
+  const { dbBytes, dbKey } = unlockPackedContainer(vaultPath, password)
+  const pages: Buffer[] = []
+  for (let offset = 0; offset < dbBytes.length; offset += PAGE_BYTES) {
+    const page = dbBytes.subarray(offset, offset + PAGE_BYTES)
+    const ivStart = PAGE_BYTES - PAGE_RESERVE_BYTES
+    const decipher = createDecipheriv('aes-256-cbc', dbKey, page.subarray(ivStart, ivStart + 16))
+    decipher.setAutoPadding(false)
+    pages.push(decipher.update(page.subarray(offset === 0 ? 16 : 0, ivStart)), decipher.final())
+  }
+  return Buffer.concat(pages)
+}
+
+export async function readNoteTitlesFromPackedContainer(
+  vaultPath: string,
+  password: string
+): Promise<Map<string, string>> {
+  const { dbBytes, dbKey, noteKey } = unlockPackedContainer(vaultPath, password)
   const dbPath = join(tmpdir(), `notvex_test_read_${randomBytes(8).toString('hex')}.db`)
-  writeFileSync(dbPath, container.dbBytes)
+  writeFileSync(dbPath, dbBytes)
 
   const hex = Buffer.from(dbKey).toString('hex')
   const db = await new Promise<sqlite3.Database>((resolve, reject) => {
