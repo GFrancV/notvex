@@ -31,6 +31,9 @@ vi.mock('electron-updater', () => ({ autoUpdater: {} }))
 vi.mock('@main/prefs/prefs', () => ({
   getPref: vi.fn(() => 0),
   promoteVaultToTop: vi.fn(),
+  isRecoveryUnconfirmed: vi.fn(() => false),
+  markRecoveryUnconfirmed: vi.fn(),
+  clearRecoveryUnconfirmed: vi.fn(),
   samePath: (a: string, b: string) => a === b
 }))
 vi.mock('@main/vault/backups', () => ({}))

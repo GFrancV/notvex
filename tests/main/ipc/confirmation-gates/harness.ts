@@ -37,7 +37,10 @@ vi.mock('fs', () => ({
 
 vi.mock('@main/prefs/prefs', () => ({
   getPref: vi.fn(() => 0),
-  recordVaultUsed: vi.fn()
+  recordVaultUsed: vi.fn(),
+  isRecoveryUnconfirmed: vi.fn(() => false),
+  markRecoveryUnconfirmed: vi.fn(),
+  clearRecoveryUnconfirmed: vi.fn()
 }))
 
 vi.mock('@main/vault/backups', () => ({

@@ -99,13 +99,15 @@ afterEach(() => {
 
 const KF = new Uint8Array([1])
 
-const ISSUERS = [
-  {
-    channel: 'vault:create',
-    fn: 'createVault',
-    args: ['/vaults/new.nvx', 'pw', 4],
-    path: '/vaults/new.nvx'
-  },
+const CREATE = {
+  channel: 'vault:create',
+  fn: 'createVault',
+  args: ['/vaults/new.nvx', 'pw', 4],
+  path: '/vaults/new.nvx'
+} as const
+
+// The handlers that replace an existing vault's words: the old ones die at the rename.
+const ROTATORS = [
   { channel: 'vault:rotate-credentials', fn: 'rotateVaultCredentials', args: ['new'], path: VAULT },
   {
     channel: 'vault:regenerate-recovery-key',
@@ -114,6 +116,8 @@ const ISSUERS = [
     path: VAULT
   }
 ] as const
+
+const ISSUERS = [CREATE, ...ROTATORS] as const
 
 // Credential changes keep the recovery key, so nothing new is on screen to confirm.
 const KEEPERS = [
@@ -135,30 +139,93 @@ describe.each(KEEPERS)('$channel', ({ channel, fn, args }) => {
   })
 })
 
-describe.each(ISSUERS)('$channel', ({ channel, fn, args, path }) => {
-  it('marks the vault unconfirmed before returning the mnemonic', async () => {
-    vi.mocked(vault[fn]).mockResolvedValue(MNEMONIC as never)
-    await expect(invoke(channel, ...args)).resolves.toEqual({ success: true, data: MNEMONIC })
-    expect(prefs.markRecoveryUnconfirmed).toHaveBeenCalledExactlyOnceWith(path)
-    expect(ipc.isRecoveryConfirmPending()).toBe(true)
-  })
-
+describe.each(ISSUERS)('$channel', ({ channel, fn, args }) => {
   it('does not mark the vault when the change fails', async () => {
     vi.mocked(vault[fn]).mockRejectedValue(new Error('nope'))
     await expect(invoke(channel, ...args)).resolves.toMatchObject({ success: false })
     expect(prefs.markRecoveryUnconfirmed).not.toHaveBeenCalled()
     expect(ipc.isRecoveryConfirmPending()).toBe(false)
   })
+})
+
+describe('vault:create', () => {
+  it('marks the vault unconfirmed before returning the mnemonic', async () => {
+    vi.mocked(vault.createVault).mockResolvedValue(MNEMONIC)
+    await expect(invoke(CREATE.channel, ...CREATE.args)).resolves.toEqual({
+      success: true,
+      data: MNEMONIC
+    })
+    expect(prefs.markRecoveryUnconfirmed).toHaveBeenCalledExactlyOnceWith(CREATE.path)
+    expect(ipc.isRecoveryConfirmPending()).toBe(true)
+  })
 
   it('still returns the mnemonic when prefs.json cannot be written', async () => {
-    vi.mocked(vault[fn]).mockResolvedValue(MNEMONIC as never)
+    vi.mocked(vault.createVault).mockResolvedValue(MNEMONIC)
     vi.mocked(prefs.markRecoveryUnconfirmed).mockImplementationOnce(() => {
       throw new Error('EACCES')
     })
-    await expect(invoke(channel, ...args)).resolves.toEqual({ success: true, data: MNEMONIC })
+    await expect(invoke(CREATE.channel, ...CREATE.args)).resolves.toEqual({
+      success: true,
+      data: MNEMONIC
+    })
     // Only the next-unlock warning is lost: the soft locks still wait for this key.
     expect(ipc.isRecoveryConfirmPending()).toBe(true)
   })
+})
+
+describe.each(ROTATORS)('$channel', ({ channel, fn, args, path }) => {
+  // Stands in for the engine: runs the handler's beforeReplace where the rename would follow,
+  // then succeeds or fails after it.
+  function rotation(after: 'succeeds' | 'fails'): void {
+    vi.mocked(vault[fn]).mockImplementationOnce((async (...callArgs: unknown[]) => {
+      ;(callArgs.at(-1) as () => void)()
+      if (after === 'fails') throw new Error("Couldn't save the vault")
+      return MNEMONIC
+    }) as never)
+  }
+
+  it('marks the vault unconfirmed before the new key replaces the vault', async () => {
+    let markedBeforeReplace = 0
+    vi.mocked(vault[fn]).mockImplementationOnce((async (...callArgs: unknown[]) => {
+      ;(callArgs.at(-1) as () => void)()
+      markedBeforeReplace = vi.mocked(prefs.markRecoveryUnconfirmed).mock.calls.length
+      return MNEMONIC
+    }) as never)
+
+    await expect(invoke(channel, ...args)).resolves.toEqual({ success: true, data: MNEMONIC })
+
+    expect(markedBeforeReplace).toBe(1)
+    expect(prefs.markRecoveryUnconfirmed).toHaveBeenCalledExactlyOnceWith(path)
+  })
+
+  it('a failed prefs write stops the change, and the old words keep working', async () => {
+    rotation('succeeds')
+    vi.mocked(prefs.markRecoveryUnconfirmed).mockImplementationOnce(() => {
+      throw new Error('EACCES')
+    })
+
+    await expect(invoke(channel, ...args)).resolves.toEqual({
+      success: false,
+      error: "Couldn't generate a new recovery key: Notvex can't write its settings file"
+    })
+    expect(ipc.isRecoveryConfirmPending()).toBe(false)
+  })
+
+  it.each([
+    { before: 'confirmed', wasUnconfirmed: false, cleared: true },
+    { before: 'already unconfirmed', wasUnconfirmed: true, cleared: false }
+  ])(
+    'a change that fails after marking leaves the words as they were: $before',
+    async ({ wasUnconfirmed, cleared }) => {
+      vi.mocked(prefs.isRecoveryUnconfirmed).mockReturnValue(wasUnconfirmed)
+      rotation('fails')
+
+      await expect(invoke(channel, ...args)).resolves.toMatchObject({ success: false })
+
+      expect(vi.mocked(prefs.clearRecoveryUnconfirmed).mock.calls).toEqual(cleared ? [[path]] : [])
+      expect(ipc.isRecoveryConfirmPending()).toBe(false)
+    }
+  )
 })
 
 describe('vault:regenerate-recovery-key', () => {
@@ -167,7 +234,7 @@ describe('vault:regenerate-recovery-key', () => {
 
     await invoke('vault:regenerate-recovery-key', 'pw', KF)
 
-    expect(vault.replaceRecoveryKey).toHaveBeenCalledExactlyOnceWith('pw', KF)
+    expect(vault.replaceRecoveryKey).toHaveBeenCalledExactlyOnceWith('pw', KF, expect.any(Function))
     expect(ipc.isRecoveryConfirmPending()).toBe(true)
   })
 
@@ -311,7 +378,8 @@ describe('soft locks while a new key is on screen', () => {
   it('a lock queued behind a rekey still leaves the next session able to auto-lock', async () => {
     let finishRekey!: () => void
     const rekey = new Promise<void>((resolve) => (finishRekey = resolve))
-    vi.mocked(vault.replaceRecoveryKey).mockImplementationOnce(async () => {
+    vi.mocked(vault.replaceRecoveryKey).mockImplementationOnce(async (...callArgs) => {
+      callArgs[2]?.()
       await rekey
       return MNEMONIC
     })
