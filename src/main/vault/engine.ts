@@ -5,7 +5,17 @@
  * already been validated by readKeyFileContents() in the IPC handler.
  */
 import { randomBytes, timingSafeEqual } from 'crypto'
-import { existsSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'fs'
+import {
+  closeSync,
+  existsSync,
+  fsyncSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  unlinkSync,
+  writeFileSync
+} from 'fs'
+import { dirname } from 'path'
 
 import type sqlite3 from '@journeyapps/sqlcipher'
 import sqlcipher from '@journeyapps/sqlcipher'
@@ -264,16 +274,39 @@ function freeSessionKeys(keys: SessionKeys): void {
   freeSecureOrWipe(keys.macKey)
 }
 
-// Writes container bytes atomically: write to .tmp, read it back, then rename. A .tmp that
-// doesn't read back as written never replaces the vault.
+// Writes container bytes atomically: write to .tmp and sync it to disk, read it back, then
+// rename. A .tmp that doesn't read back as written never replaces the vault.
 function atomicWrite(filePath: string, bytes: Buffer): void {
   const tmp = filePath + '.tmp'
-  writeFileSync(tmp, bytes)
+  const fd = openSync(tmp, 'w')
+  try {
+    writeFileSync(fd, bytes)
+    fsyncSync(fd)
+  } finally {
+    closeSync(fd)
+  }
   if (!readFileSync(tmp).equals(bytes)) {
     unlinkQuietly(tmp)
     throw new Error("Couldn't save the vault: the file didn't read back as written")
   }
   renameSync(tmp, filePath)
+  syncFolder(dirname(filePath))
+}
+
+// Makes a rename in folder survive a power cut. The vault is already replaced when this runs, so
+// a failure is only logged. Windows can't open a folder to sync it; NTFS journals the rename.
+function syncFolder(folder: string): void {
+  if (process.platform === 'win32') return
+  try {
+    const fd = openSync(folder, 'r')
+    try {
+      fsyncSync(fd)
+    } finally {
+      closeSync(fd)
+    }
+  } catch (err) {
+    logError('[save] folder sync failed:', err)
+  }
 }
 
 // ─── Keys ─────────────────────────────────────────────────────────────────────
