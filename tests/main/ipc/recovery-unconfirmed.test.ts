@@ -129,7 +129,7 @@ describe.each(KEEPERS)('$channel', ({ channel, fn, args }) => {
 
     const reply = await invoke(channel, ...args)
 
-    expect(reply).toEqual({ success: true, data: undefined })
+    expect(reply).toEqual({ success: true, data: null })
     expect(prefs.markRecoveryUnconfirmed).not.toHaveBeenCalled()
     expect(ipc.isRecoveryConfirmPending()).toBe(false)
   })

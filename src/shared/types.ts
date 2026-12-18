@@ -224,7 +224,7 @@ export interface NotvexAPI {
       currentPassword: string,
       newPassword: string,
       keyFileContents?: Uint8Array
-    ): Promise<IpcResult<ChangePasswordResult>>
+    ): Promise<IpcResult<null>>
     rotateCredentials(newPassword: string): Promise<IpcResult<ChangePasswordResult>>
     regenerateRecoveryKey(
       password: string,

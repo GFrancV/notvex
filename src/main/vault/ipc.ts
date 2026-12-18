@@ -414,8 +414,8 @@ export function registerVaultHandlers(takePendingVault: () => PendingVault | nul
           requireVault()
           touchActivity()
           const kfContents = keyFileContents ? readKeyFileContents(keyFileContents) : undefined
-          const result = await changePassword(currentPassword, newPassword, kfContents)
-          return ok(result)
+          await changePassword(currentPassword, newPassword, kfContents)
+          return ok(null)
         } catch (e) {
           await notifyIfRotationLocked()
           return fail(e)
@@ -519,8 +519,8 @@ export function registerVaultHandlers(takePendingVault: () => PendingVault | nul
           requireVault()
           touchActivity()
           const kfContents = keyFileContents ? readKeyFileContents(keyFileContents) : undefined
-          const result = await changePassword(password, password, kfContents, kdfLevelId)
-          return ok(result)
+          await changePassword(password, password, kfContents, kdfLevelId)
+          return ok(null)
         } catch (e) {
           await notifyIfRotationLocked()
           const reason = e instanceof Error ? e.message : String(e)
@@ -632,9 +632,9 @@ export function registerVaultHandlers(takePendingVault: () => PendingVault | nul
         requireVault()
         touchActivity()
         const kfContents = readKeyFileContents(keyFileContents)
-        const result = await configureKeyFile(password, kfContents)
+        await configureKeyFile(password, kfContents)
         recordVaultUsedNonFatal('vault:configure-key-file', getVaultPath()!)
-        return ok(result)
+        return ok(null)
       } catch (e) {
         await notifyIfRotationLocked()
         return fail(e)
@@ -648,9 +648,9 @@ export function registerVaultHandlers(takePendingVault: () => PendingVault | nul
         requireVault()
         touchActivity()
         const kfContents = readKeyFileContents(keyFileContents)
-        const result = await removeKeyFile(password, kfContents)
+        await removeKeyFile(password, kfContents)
         recordVaultUsedNonFatal('vault:remove-key-file', getVaultPath()!)
-        return ok(result)
+        return ok(null)
       } catch (e) {
         await notifyIfRotationLocked()
         return fail(e)
