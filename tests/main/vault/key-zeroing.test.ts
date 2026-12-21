@@ -7,6 +7,7 @@ import * as bip39 from 'bip39'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { deriveKey, kdf, memzero } from '@main/vault/crypto'
+import { allocSecure } from '@main/vault/memlock'
 import {
   changePassword,
   closeVault,
@@ -36,6 +37,11 @@ vi.mock('@main/vault/crypto', async (importOriginal) => {
   }
 })
 
+vi.mock('@main/vault/memlock', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@main/vault/memlock')>()
+  return { ...actual, allocSecure: vi.fn(actual.allocSecure) }
+})
+
 vi.mock('bip39', async (importOriginal) => {
   const actual = await importOriginal<typeof import('bip39')>()
   return { ...actual, mnemonicToSeedSync: vi.fn(actual.mnemonicToSeedSync) }
@@ -53,6 +59,38 @@ describe('master key zeroing on vault creation and credential rotation (issues #
     if (vaultDir) rmSync(vaultDir, { recursive: true, force: true })
     vaultDir = undefined
   })
+
+  it('openVault(): wipes every session key when locking one in memory fails', async () => {
+    vaultDir = mkdtempSync(join(tmpdir(), 'notvex-test-'))
+    const vaultPath = join(vaultDir, 'test.nvx')
+    await createVault(vaultPath, 'correct horse battery staple')
+    await closeVault()
+    const { allocSecure: realAllocSecure } =
+      await vi.importActual<typeof import('@main/vault/memlock')>('@main/vault/memlock')
+    vi.mocked(kdf).mockClear()
+    vi.mocked(allocSecure)
+      .mockClear()
+      .mockImplementationOnce(realAllocSecure)
+      .mockImplementationOnce(() => {
+        throw new Error('simulated memory lock failure')
+      })
+
+    await expect(openVault(vaultPath, 'correct horse battery staple')).rejects.toThrow(
+      'simulated memory lock failure'
+    )
+
+    const subkeys = vi
+      .mocked(kdf)
+      .mock.calls.flatMap((args, i) =>
+        args[1] === 'note-aead' || args[1] === 'file-mac'
+          ? [vi.mocked(kdf).mock.results[i].value as Uint8Array]
+          : []
+      )
+    const locked = vi.mocked(allocSecure).mock.results[0].value as Buffer
+    // The trailer check derives a file-mac key of its own; the session's pair comes after it.
+    expect(subkeys.length).toBeGreaterThanOrEqual(2)
+    for (const key of [...subkeys, locked]) expect(key.every((byte) => byte === 0)).toBe(true)
+  }, 60_000)
 
   it('createVault(): zeroes every Buffer.from(rawKey) copy of the new master key (issue #81)', async () => {
     vaultDir = mkdtempSync(join(tmpdir(), 'notvex-test-'))

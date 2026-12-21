@@ -252,10 +252,13 @@ async function exportDatabase(
 // Moves rawKey (WASM-backed or native Uint8Array) into a locked native Buffer
 // and zeros the original immediately.
 function storeKey(rawKey: Uint8Array): Buffer {
-  const secure = allocSecure(rawKey.length)
-  secure.set(rawKey)
-  memzero(rawKey)
-  return secure
+  try {
+    const secure = allocSecure(rawKey.length)
+    secure.set(rawKey)
+    return secure
+  } finally {
+    memzero(rawKey)
+  }
 }
 
 // Frees a secure buffer, falling back to a plain wipe if releasing the
@@ -351,13 +354,17 @@ function dbKeyOf(masterKey: Uint8Array): Uint8Array {
 
 // Zeros masterKey: its secure copy and the subkeys take its place.
 function storeSessionKeys(masterKey: Uint8Array): SessionKeys {
-  const noteKey = kdf(masterKey, 'note-aead')
-  const macKey = kdf(masterKey, 'file-mac')
-  return {
-    masterKey: storeKey(masterKey),
-    noteKey: storeKey(noteKey),
-    macKey: storeKey(macKey)
+  const raw = [masterKey, kdf(masterKey, 'note-aead'), kdf(masterKey, 'file-mac')]
+  const stored: Buffer[] = []
+  try {
+    for (const key of raw) stored.push(storeKey(key))
+  } catch (err) {
+    for (const key of raw) memzero(key)
+    for (const key of stored) freeSecureOrWipe(key)
+    throw err
   }
+  const [mk, noteKey, macKey] = stored
+  return { masterKey: mk, noteKey, macKey }
 }
 
 // Random-filled while a factor is off, so every vault's params block looks the same.
