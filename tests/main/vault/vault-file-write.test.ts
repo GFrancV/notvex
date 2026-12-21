@@ -5,7 +5,7 @@ import { join } from 'path'
 import type sqlite3 from '@journeyapps/sqlcipher'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { createNote, createTag } from '@main/vault/db/queries'
+import { createNote, createTag, getNote } from '@main/vault/db/queries'
 import {
   changePassword,
   closeVault,
@@ -28,8 +28,10 @@ const ROTATED_WRITE = 1
 
 // Stands in for a disk that hands back other bytes than it was given (the corruptTmpRead-th read
 // of a vault's .tmp, counting from 0, returns its bytes with one bit flipped), and records every
-// fsync and rename by path.
+// fsync and rename by path. With failRename set, the next rename throws as Windows does when
+// another program holds the vault open.
 const disk = vi.hoisted(() => ({
+  failRename: false,
   tmpReads: 0,
   corruptTmpRead: undefined as number | undefined,
   events: [] as string[],
@@ -57,6 +59,12 @@ vi.mock('fs', async (importOriginal) => {
     actual.fsyncSync(fd)
   }
   const renameSync = (from: string, to: string): void => {
+    if (disk.failRename) {
+      disk.failRename = false
+      throw Object.assign(new Error(`EPERM: operation not permitted, rename '${from}'`), {
+        code: 'EPERM'
+      })
+    }
     disk.events.push(`rename ${from}`)
     actual.renameSync(from, to)
   }
@@ -105,6 +113,7 @@ describe('writing the vault file', () => {
     disk.corruptTmpRead = undefined
     disk.events = []
     disk.beforeUnlink = undefined
+    disk.failRename = false
     tempDbs.corruptWrite = undefined
     await closeVault()
     if (vaultDir) rmSync(vaultDir, { recursive: true, force: true })
@@ -342,4 +351,42 @@ describe('writing the vault file', () => {
     },
     90_000
   )
+
+  it('a credential change whose rename fails never replaces the vault, which stays open', async () => {
+    vaultDir = mkdtempSync(join(tmpdir(), 'notvex-test-'))
+    const vaultPath = join(vaultDir, 'test.nvx')
+    tempDbs.created = []
+    await createVault(vaultPath, PASSWORD, false, CHEAP_LEVEL)
+    const note = await createNote(getDb(), { title: 'Note', content: 'kept' }, getNoteKey())
+    await closeVault()
+    await openVault(vaultPath, PASSWORD)
+    const onDisk = readFileSync(vaultPath)
+    // Packing pending writes renames first; the rotation's own rename is the one that fails.
+    const proto = Object.getPrototypeOf(getDb()) as sqlite3.Database
+    const originalRun = proto.run
+    const runSpy = vi.spyOn(proto, 'run').mockImplementation(function (
+      this: sqlite3.Database,
+      sql: string,
+      ...rest: unknown[]
+    ) {
+      if (sql === 'BEGIN TRANSACTION') disk.failRename = true
+      return originalRun.call(this, sql, ...(rest as Parameters<typeof originalRun>))
+    })
+
+    try {
+      await expect(changePassword(PASSWORD, NEW_PASSWORD)).rejects.toThrow(
+        new Error("Couldn't save the vault: another program may be using the file")
+      )
+    } finally {
+      runSpy.mockRestore()
+    }
+
+    expect(readFileSync(vaultPath).equals(onDisk)).toBe(true)
+    expect(existsSync(vaultPath + '.tmp')).toBe(false)
+    expect(isVaultOpen()).toBe(true)
+    expect((await getNote(getDb(), note.id, getNoteKey()))?.content).toBe('kept')
+    expect(tempDbs.created.filter((path) => existsSync(path))).toHaveLength(1)
+    await closeVault()
+    await expect(openVault(vaultPath, PASSWORD)).resolves.not.toBeNull()
+  }, 90_000)
 })

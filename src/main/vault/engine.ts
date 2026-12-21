@@ -289,7 +289,16 @@ function atomicWrite(filePath: string, bytes: Buffer): void {
     unlinkQuietly(tmp)
     throw new Error("Couldn't save the vault: the file didn't read back as written")
   }
-  renameSync(tmp, filePath)
+  try {
+    renameSync(tmp, filePath)
+  } catch (err) {
+    // Windows refuses to replace a file that an antivirus, indexer or sync client holds open.
+    logError('[save] rename failed:', err)
+    unlinkQuietly(tmp)
+    throw new Error("Couldn't save the vault: another program may be using the file", {
+      cause: err
+    })
+  }
   syncFolder(dirname(filePath))
 }
 
