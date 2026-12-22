@@ -163,6 +163,10 @@ export function createWindow(takePendingVault: () => PendingVault | null): Brows
   // will-navigate can block the navigation, so the old page may survive it.
   // did-navigate only fires once a main-frame, cross-document load commits.
   win.webContents.on('did-navigate', onRendererGone)
+  // The app has no zoom, but Chromium reapplies a level saved in the profile on every load
+  win.webContents.on('did-navigate', () => {
+    win.webContents.setZoomLevel(0)
+  })
 
   win.on('closed', () => {
     clearTimeout(firstShowFallback)
