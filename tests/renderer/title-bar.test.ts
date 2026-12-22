@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const ipc = vi.hoisted(() => ({
   isDev: vi.fn(),
+  prefsSet: vi.fn(),
   platform: 'win32'
 }))
 
@@ -15,7 +16,7 @@ vi.mock('@/lib/ipc', () => ({
       return ipc.platform
     },
     app: { isDev: ipc.isDev },
-    prefs: { get: vi.fn() }
+    prefs: { get: vi.fn(), set: ipc.prefsSet }
   }
 }))
 
@@ -27,6 +28,7 @@ vi.mock('@/components/settings-dialog', () => ({
 
 const { TitleBar } = await import('@/components/TitleBar')
 const { TooltipProvider } = await import('@/components/ui/tooltip')
+const { usePrefsStore } = await import('@/store/prefs.store')
 
 // Radix positions tooltips with ResizeObserver, which jsdom doesn't implement.
 vi.stubGlobal(
@@ -40,6 +42,8 @@ vi.stubGlobal(
 
 beforeEach(() => {
   ipc.platform = 'win32'
+  ipc.prefsSet.mockResolvedValue({ success: true, data: null })
+  usePrefsStore.setState({ sidebarCollapsed: false })
   // jsdom reads a Radix menu's own auto-focus as a focus outside it and closes it at once.
   vi.spyOn(HTMLElement.prototype, 'focus').mockImplementation(() => {})
   ipc.isDev.mockResolvedValue({ success: true, data: false })
@@ -109,7 +113,7 @@ describe('TitleBar', () => {
     await renderTitleBar()
 
     const buttons = screen.getAllByRole('button')
-    expect(buttons).toHaveLength(3)
+    expect(buttons).toHaveLength(4)
     for (const button of buttons) expect(button.classList).toContain('titlebar-no-drag')
   })
 
@@ -127,6 +131,8 @@ describe('TitleBar', () => {
 
     const bar = screen.getByRole('banner')
     expect(bar.classList).toContain('pr-36')
+    // Puts the 28 px toggle's centre 24 px from the window's edge, over the centre of the rail icons.
+    expect(bar.classList).toContain('pl-2.5')
     expect(bar.classList).not.toContain('pl-19')
   })
 
@@ -136,6 +142,32 @@ describe('TitleBar', () => {
 
     expect(screen.getByText('Notvex')).toBeTruthy()
     expect(screen.getByText('Dev')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Toggle sidebar' })).toBeNull()
     expect(screen.queryAllByRole('button')).toHaveLength(0)
+  })
+
+  it('has a "Toggle sidebar" button with its shortcut in the tooltip, before the app name', async () => {
+    await renderTitleBar()
+    const button = screen.getByRole('button', { name: 'Toggle sidebar' })
+
+    fireEvent.focus(button)
+
+    expect((await screen.findByRole('tooltip')).textContent).toBe('Toggle sidebar Ctrl Shift B')
+    expect(
+      button.compareDocumentPosition(screen.getByText('Notvex')) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+  })
+
+  it('collapses an expanded sidebar and expands a collapsed one from the button', async () => {
+    await renderTitleBar()
+    const button = screen.getByRole('button', { name: 'Toggle sidebar' })
+
+    fireEvent.click(button)
+    expect(usePrefsStore.getState().sidebarCollapsed).toBe(true)
+    expect(ipc.prefsSet).toHaveBeenLastCalledWith('sidebarCollapsed', true)
+
+    fireEvent.click(button)
+    expect(usePrefsStore.getState().sidebarCollapsed).toBe(false)
+    expect(ipc.prefsSet).toHaveBeenLastCalledWith('sidebarCollapsed', false)
   })
 })

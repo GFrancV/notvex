@@ -9,15 +9,18 @@ import { Sidebar } from '@/components/sidebar'
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar'
 import { useCreateNote } from '@/hooks/use-create-note'
 import { togglePrivacyMode } from '@/hooks/use-privacy-mode'
+import { focusSearch, setSidebarCollapsed } from '@/hooks/use-sidebar-collapsed'
 import { notvex } from '@/lib/ipc'
 import { flushAllPending } from '@/lib/pending-save'
+import { usePrefsStore } from '@/store/prefs.store'
 import { useUiStore } from '@/store/ui.store'
 import { useVaultStore } from '@/store/vault.store'
 
 export function Main(): ReactNode {
   const { refreshAll, lock } = useVaultStore()
-  const { setShowTrash, toggleEditorMode, requestFocusSearch } = useUiStore()
+  const { setShowTrash, toggleEditorMode } = useUiStore()
   const handleNewNote = useCreateNote()
+  const sidebarCollapsed = usePrefsStore((s) => s.sidebarCollapsed)
 
   // Load initial data
   useEffect(() => {
@@ -39,7 +42,7 @@ export function Main(): ReactNode {
         switch (e.key.toLowerCase()) {
           case 'f':
             e.preventDefault()
-            requestFocusSearch()
+            focusSearch()
             return
           case 't':
             e.preventDefault()
@@ -82,11 +85,15 @@ export function Main(): ReactNode {
 
     window.addEventListener('keydown', handler)
     return (): void => window.removeEventListener('keydown', handler)
-  }, [handleNewNote, lock, toggleEditorMode, setShowTrash, requestFocusSearch])
+  }, [handleNewNote, lock, toggleEditorMode, setShowTrash])
 
   return (
     <div className="bg-background flex min-h-0 flex-1 flex-col overflow-hidden">
-      <SidebarProvider className="min-h-0! flex-1 overflow-hidden">
+      <SidebarProvider
+        open={!sidebarCollapsed}
+        onOpenChange={(open) => void setSidebarCollapsed(!open)}
+        className="min-h-0! flex-1 overflow-hidden"
+      >
         <Sidebar />
         <SidebarInset className="flex min-w-0 flex-row">
           <NoteList />

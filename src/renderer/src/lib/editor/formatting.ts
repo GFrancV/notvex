@@ -59,7 +59,7 @@ export const formattingShortcuts: Record<FormattingAction, { label: string; key:
 }
 
 // High precedence: CodeMirror's defaultKeymap binds Mod-i to selectParentSyntax.
-// stopPropagation: window-level shortcuts (the sidebar's Mod-b) must not also fire.
+// stopPropagation: window-level shortcuts (such as the sidebar's) must not also fire.
 export const formattingKeymap = Prec.high(
   keymap.of(
     (Object.keys(formattingShortcuts) as FormattingAction[]).map((action) => ({

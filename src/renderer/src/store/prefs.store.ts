@@ -15,6 +15,7 @@ interface PrefsStore {
   noteSort: NoteSort
   checkUpdatesOnStartup: boolean
   privacyMode: boolean
+  sidebarCollapsed: boolean
   recentVaults: RecentVault[]
   load: () => Promise<void>
   /** Shows the value at once and saves it; reverts and resolves false if the save fails. */
@@ -31,6 +32,7 @@ export const usePrefsStore = create<PrefsStore>((set, get) => ({
   noteSort: { field: 'updatedAt', direction: 'desc' },
   checkUpdatesOnStartup: true,
   privacyMode: false,
+  sidebarCollapsed: false,
   recentVaults: [],
 
   load: async () => {
@@ -47,6 +49,7 @@ export const usePrefsStore = create<PrefsStore>((set, get) => ({
         noteSort: p.noteSort,
         checkUpdatesOnStartup: p.checkUpdatesOnStartup,
         privacyMode: p.privacyMode,
+        sidebarCollapsed: p.sidebarCollapsed,
         recentVaults: p.recentVaults
       })
     } else {

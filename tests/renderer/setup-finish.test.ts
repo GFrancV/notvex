@@ -26,6 +26,7 @@ const prefsAfterCreate: Prefs = {
   noteSort: { field: 'updatedAt', direction: 'desc' },
   checkUpdatesOnStartup: true,
   privacyMode: false,
+  sidebarCollapsed: false,
   updateSnooze: null
 }
 

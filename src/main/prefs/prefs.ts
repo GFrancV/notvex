@@ -17,6 +17,7 @@ const DEFAULTS: Prefs = {
   noteSort: { field: 'updatedAt', direction: 'desc' },
   checkUpdatesOnStartup: true,
   privacyMode: false,
+  sidebarCollapsed: false,
   updateSnooze: null
 }
 
@@ -66,6 +67,7 @@ const PREFS_VALIDATORS = {
   lockOnMinimize: (v: unknown) => typeof v === 'boolean',
   checkUpdatesOnStartup: (v: unknown) => typeof v === 'boolean',
   privacyMode: (v: unknown) => typeof v === 'boolean',
+  sidebarCollapsed: (v: unknown) => typeof v === 'boolean',
   clearClipboardOnLock: (v: unknown) => typeof v === 'boolean',
   clipboardClearSeconds: (v: unknown) =>
     typeof v === 'number' && [0, 10, 30, 60, 120, 300].includes(v),
