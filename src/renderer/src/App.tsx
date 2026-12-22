@@ -3,6 +3,7 @@ import { type ReactNode, useEffect } from 'react'
 import { toast } from 'sonner'
 import { useShallow } from 'zustand/react/shallow'
 
+import { TitleBar } from '@/components/TitleBar'
 import { DevBuildWarningDialog } from '@/components/dialogs/DevBuildWarningDialog'
 import { MigrationRequiredDialog } from '@/components/dialogs/MigrationRequiredDialog'
 import { ReloadWindowDialog } from '@/components/dialogs/ReloadWindowDialog'
@@ -101,29 +102,37 @@ export default function App(): ReactNode {
     })
   }, [])
 
+  const showsMain = status === 'unlocked' && !needsRecoveryReset && !pendingNewVaultPath
+
   if (status === 'checking') {
     return (
-      <div className="bg-background flex h-screen items-center justify-center">
-        <Spinner className="text-primary size-6" />
+      <div className="bg-background flex h-screen flex-col">
+        <TitleBar showActions={false} />
+        <div className="flex flex-1 items-center justify-center">
+          <Spinner className="text-primary size-6" />
+        </div>
       </div>
     )
   }
 
   return (
     <TooltipProvider delayDuration={TOOLTIP_DELAY}>
-      {pendingNewVaultPath || status === 'uninitialized' ? (
-        <Setup />
-      ) : status === 'locked' ? (
-        <Unlock />
-      ) : needsRecoveryReset ? (
-        <PostRecoveryReset />
-      ) : (
-        <Main />
-      )}
+      <div className="bg-background flex h-screen flex-col">
+        <TitleBar showActions={showsMain} />
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+          {pendingNewVaultPath || status === 'uninitialized' ? (
+            <Setup />
+          ) : status === 'locked' ? (
+            <Unlock />
+          ) : needsRecoveryReset ? (
+            <PostRecoveryReset />
+          ) : (
+            <Main />
+          )}
+        </div>
+      </div>
       <Toaster position="bottom-right" />
-      <UpdateAvailableDialog
-        ready={status === 'unlocked' && !needsRecoveryReset && !pendingNewVaultPath}
-      />
+      <UpdateAvailableDialog ready={showsMain} />
       <MigrationRequiredDialog />
       <DevBuildWarningDialog />
       <ReloadWindowDialog />

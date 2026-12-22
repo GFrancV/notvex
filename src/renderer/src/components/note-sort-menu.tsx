@@ -40,7 +40,7 @@ export function NoteSortMenu(): ReactNode {
               variant="ghost"
               size="icon-xs"
               aria-label="Sort notes"
-              className="titlebar-no-drag text-muted-foreground z-50"
+              className="text-muted-foreground"
             >
               <ArrowUpDownIcon />
             </Button>

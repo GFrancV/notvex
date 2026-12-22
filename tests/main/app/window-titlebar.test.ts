@@ -60,7 +60,7 @@ async function windowOptionsOn(
   return win.options
 }
 
-const OVERLAY = { color: '#0a0a0a', symbolColor: '#a3a3a3', height: 40 }
+const OVERLAY = { color: '#191919', symbolColor: '#a3a3a3', height: 35 }
 
 describe('createWindow: window controls', () => {
   afterEach(() => {
@@ -79,7 +79,7 @@ describe('createWindow: window controls', () => {
     const options = await windowOptionsOn('darwin')
 
     expect(options.titleBarStyle).toBe('hidden')
-    expect(options.trafficLightPosition).toEqual({ x: 14, y: 13 })
+    expect(options.trafficLightPosition).toEqual({ x: 14, y: 12 })
     expect(options.titleBarOverlay).toBeUndefined()
   })
 })
@@ -87,12 +87,12 @@ describe('createWindow: window controls', () => {
 describe('title bar drag strip: draggable from the first frame', () => {
   const read = (path: string): string => readFileSync(resolve(process.cwd(), path), 'utf8')
 
-  it('declares a 44px drag strip in index.html ahead of the React root', () => {
+  it('declares a 36px drag strip in index.html ahead of the React root', () => {
     const html = read('src/renderer/index.html')
     const rule = html.match(/#boot-drag\s*\{([^}]*)\}/)?.[1] ?? ''
 
     expect(rule).toMatch(/-webkit-app-region:\s*drag/)
-    expect(rule).toMatch(/height:\s*44px/)
+    expect(rule).toMatch(/height:\s*36px/)
     expect(html.indexOf('id="boot-drag"')).toBeGreaterThan(-1)
     expect(html.indexOf('id="boot-drag"')).toBeLessThan(html.indexOf('id="root"'))
   })
@@ -122,5 +122,11 @@ describe('title bar drag strip: draggable from the first frame', () => {
     expect(selector).toContain("data-slot='dialog-overlay'")
     expect(selector).toContain("data-slot='sheet-overlay'")
     expect(body).toMatch(/-webkit-app-region:\s*drag/)
+  })
+
+  it('keeps the note list header and the editor title row out of the title bar row', () => {
+    for (const file of ['note-list.tsx', 'note-editor.tsx']) {
+      expect(read(`src/renderer/src/components/${file}`), file).not.toContain('TITLEBAR_ROW')
+    }
   })
 })

@@ -85,7 +85,7 @@ export function Main(): ReactNode {
   }, [handleNewNote, lock, toggleEditorMode, setShowTrash, requestFocusSearch])
 
   return (
-    <div className="bg-background flex h-screen flex-col overflow-hidden">
+    <div className="bg-background flex min-h-0 flex-1 flex-col overflow-hidden">
       <SidebarProvider className="min-h-0! flex-1 overflow-hidden">
         <Sidebar />
         <SidebarInset className="flex min-w-0 flex-row">

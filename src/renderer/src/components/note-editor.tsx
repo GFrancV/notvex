@@ -21,7 +21,6 @@ import {
   Trash2Icon
 } from 'lucide-react'
 import { toast } from 'sonner'
-import { cn } from 'cn'
 
 import { useDeleteNote } from '@/hooks/use-delete-note'
 import { useDuplicateNote } from '@/hooks/use-duplicate-note'
@@ -36,7 +35,6 @@ import { formattingKeymap } from '@/lib/editor/formatting'
 import { livePreviewPlugin, livePreviewTheme, tablePreviewField } from '@/lib/editor/live-preview'
 import { notvex } from '@/lib/ipc'
 import { dropTypeahead, takeTypeahead } from '@/lib/title-typeahead'
-import { TITLEBAR_ROW } from '@/lib/titlebar'
 import { countText, formatCount, type TextCount } from '@/lib/text-count'
 import { useUiStore } from '@/store/ui.store'
 import { useVaultStore } from '@/store/vault.store'
@@ -423,7 +421,7 @@ export function NoteEditor(): ReactNode {
       {/* Header */}
       <div className="shrink-0 px-6.5 pb-3.5">
         {/* Title row */}
-        <div className={cn('flex items-center gap-2', TITLEBAR_ROW)}>
+        <div className="flex h-9 items-center gap-2">
           {hidden ? (
             <span className="text-muted-foreground flex-1 text-xl font-semibold tracking-tight select-none">
               <Masked text={listItem?.title || 'Untitled'} />
@@ -442,7 +440,7 @@ export function NoteEditor(): ReactNode {
               onKeyDown={handleTitleKeyDown}
               placeholder="Untitled"
               readOnly={inTrash}
-              className="titlebar-no-drag placeholder:text-muted-foreground z-10 flex-1 bg-transparent text-xl font-semibold tracking-tight focus:outline-none"
+              className="placeholder:text-muted-foreground flex-1 bg-transparent text-xl font-semibold tracking-tight focus:outline-none"
             />
           )}
         </div>

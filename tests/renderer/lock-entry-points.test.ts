@@ -46,6 +46,10 @@ vi.mock('@/views/main', () => ({ Main: view('main view') }))
 vi.mock('@/views/unlock', () => ({ Unlock: view('unlock view') }))
 vi.mock('@/views/setup', () => ({ Setup: view('setup view') }))
 vi.mock('@/views/post-recovery-reset', () => ({ PostRecoveryReset: view('reset view') }))
+vi.mock('@/components/TitleBar', () => ({
+  TitleBar: ({ showActions }: { showActions: boolean }) =>
+    createElement('header', { 'data-testid': 'title-bar', 'data-actions': String(showActions) })
+}))
 vi.mock('@/components/ui/sonner', () => ({ Toaster: () => null }))
 vi.mock('@/components/dialogs/UpdateAvailableDialog', () => ({ UpdateAvailableDialog: () => null }))
 vi.mock('@/components/dialogs/MigrationRequiredDialog', () => ({
@@ -183,5 +187,42 @@ describe('boot with a vault queued by main', () => {
     await waitFor(() => expect(screen.getByText('setup view')).toBeTruthy())
     expect(useVaultStore.getState().pendingNewVaultPath).toBe('C:/vaults/new.nvx')
     expect(useVaultStore.getState().pendingOpenVaultPath).toBeNull()
+  })
+})
+
+describe('title bar', () => {
+  const titleBar = (): HTMLElement => screen.getByTestId('title-bar')
+
+  it.each([
+    ['setup', { status: 'uninitialized' }, 'setup view'],
+    ['unlock', { status: 'locked' }, 'unlock view'],
+    ['post-recovery reset', { status: 'unlocked', needsRecoveryReset: true }, 'reset view']
+  ] as const)('is rendered above the %s view, without actions', async (_name, state, label) => {
+    render(createElement(App), { wrapper: TooltipProvider })
+    await waitFor(() => expect(useVaultStore.getState().status).toBe('uninitialized'))
+    act(() => useVaultStore.setState(state))
+
+    const bar = titleBar()
+    expect(bar.dataset.actions).toBe('false')
+    expect(
+      bar.compareDocumentPosition(screen.getByText(label)) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+  })
+
+  it('is rendered while the vault status is being checked', () => {
+    useVaultStore.setState({ status: 'checking' })
+    render(createElement(App), { wrapper: TooltipProvider })
+
+    expect(titleBar().dataset.actions).toBe('false')
+  })
+
+  it('gets its actions only on the main view', async () => {
+    await renderUnlockedApp()
+
+    const bar = titleBar()
+    expect(bar.dataset.actions).toBe('true')
+    expect(
+      bar.compareDocumentPosition(screen.getByText('main view')) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
   })
 })

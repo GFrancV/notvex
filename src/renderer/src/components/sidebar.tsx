@@ -1,33 +1,16 @@
 import React, { useEffect, useRef, useState } from 'react'
 
-import {
-  FileIcon,
-  PinIcon,
-  PlusIcon,
-  SearchIcon,
-  SettingsIcon,
-  Trash2Icon,
-  XIcon
-} from 'lucide-react'
+import { FileIcon, PinIcon, PlusIcon, SearchIcon, Trash2Icon, XIcon } from 'lucide-react'
 import { useShallow } from 'zustand/react/shallow'
-import { cn } from 'cn'
 
 import { useCreateNote } from '@/hooks/use-create-note'
-import { useIsDev } from '@/hooks/use-is-dev'
-import { notvex } from '@/lib/ipc'
-import { TITLEBAR_ROW } from '@/lib/titlebar'
 import { useUiStore } from '@/store/ui.store'
 import { useVaultStore } from '@/store/vault.store'
 import type { Tag } from '@shared/types'
-import { AppLogo } from './AppLogo'
-import { HelpMenu } from './HelpMenu'
-import { PrivacyModeToggle } from './PrivacyModeToggle'
-import { SettingsDialog, type SettingsTab } from './settings-dialog'
 import { Shortcut } from './Shortcut'
 import { TagCreateModal } from './tags/TagCreateModal'
 import { TagDeleteModal } from './tags/TagDeleteModal'
 import { TagItem } from './tags/TagItem'
-import { Badge } from './ui/badge'
 import { Button } from './ui/button'
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from './ui/empty'
 import { InputGroup, InputGroupAddon, InputGroupInput } from './ui/input-group'
@@ -71,11 +54,8 @@ export function Sidebar(): React.ReactNode {
   )
 
   const handleNewNote = useCreateNote()
-  const isDev = useIsDev()
 
   const searchContainerRef = useRef<HTMLDivElement>(null)
-  // null = closed; the value is the tab it opens on.
-  const [settingsTab, setSettingsTab] = useState<SettingsTab | null>(null)
   const [createModalOpen, setCreateModalOpen] = useState(false)
   const [createModalKey, setCreateModalKey] = useState(0)
   const [editingTag, setEditingTag] = useState<Tag | null>(null)
@@ -98,34 +78,6 @@ export function Sidebar(): React.ReactNode {
   return (
     <ShadcnSidebar collapsible="none" className="border-sidebar-border border-r">
       <SidebarHeader className="gap-0 p-0">
-        {/* App header */}
-        <div
-          className={cn(
-            'flex items-center justify-between pr-3',
-            TITLEBAR_ROW,
-            notvex.platform === 'darwin' ? 'pl-19' : 'pl-4'
-          )}
-        >
-          <span className="flex items-center gap-1.5 text-lg font-bold select-none">
-            <AppLogo className="size-6 rounded" />
-            Notvex
-            {isDev && <Badge variant="secondary">Dev</Badge>}
-          </span>
-          <div className="flex items-center gap-1">
-            <PrivacyModeToggle />
-            <HelpMenu onOpenAbout={() => setSettingsTab('about')} />
-            <Button
-              variant="ghost"
-              size="xs"
-              className="titlebar-no-drag z-50"
-              aria-label="Settings"
-              onClick={() => setSettingsTab('security')}
-            >
-              <SettingsIcon />
-            </Button>
-          </div>
-        </div>
-
         {/* Search + new note */}
         <div className="flex gap-1.5 px-3 py-2.5">
           <div ref={searchContainerRef} className="w-full">
@@ -282,11 +234,6 @@ export function Sidebar(): React.ReactNode {
         <VaultSwitcher />
       </SidebarFooter>
 
-      <SettingsDialog
-        open={settingsTab !== null}
-        initialTab={settingsTab ?? undefined}
-        onOpenChange={(open) => !open && setSettingsTab(null)}
-      />
       <TagCreateModal
         key={createModalKey}
         open={createModalOpen}

@@ -17,8 +17,11 @@ export function PrivacyModeToggle(): ReactNode {
         {/* A fixed label with aria-pressed: the label names the mode, the state says if it's on. */}
         <Button
           variant="ghost"
-          size="xs"
-          className={cn('titlebar-no-drag z-50', privacyMode && 'bg-accent text-primary')}
+          size="icon-sm"
+          className={cn(
+            'titlebar-no-drag z-50',
+            privacyMode ? 'bg-accent text-primary' : 'text-muted-foreground'
+          )}
           aria-label="Privacy mode"
           aria-pressed={privacyMode}
           onClick={() => void toggle()}

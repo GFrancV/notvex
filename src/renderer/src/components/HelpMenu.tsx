@@ -36,11 +36,16 @@ export function HelpMenu({ onOpenAbout }: Props): ReactNode {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="xs" className="titlebar-no-drag z-50" aria-label="Help">
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          className="titlebar-no-drag text-muted-foreground z-50"
+          aria-label="Help"
+        >
           <CircleHelpIcon />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" side="right" sideOffset={4} className="w-56">
+      <DropdownMenuContent align="end" side="bottom" sideOffset={4} className="w-56">
         <DropdownMenuItem
           onClick={() => void notvex.shell.openExternal(DOCS_URL)}
           aria-label="Documentation (opens in your browser)"

@@ -123,21 +123,23 @@ describe('Sidebar entry points', () => {
     expect((await screen.findByRole('tooltip')).textContent).toBe('Clear search')
   })
 
-  it('opens Settings straight from the gear button', async () => {
+  it('no longer renders the app name, Privacy mode, Help or Settings', async () => {
     await renderSidebar()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
-
-    expect(await screen.findByRole('heading', { name: 'Settings: security' })).toBeTruthy()
+    expect(screen.queryByText('Notvex')).toBeNull()
+    for (const name of ['Privacy mode', 'Help', 'Settings']) {
+      expect(screen.queryByRole('button', { name })).toBeNull()
+    }
   })
 
-  it('opens Settings on About from the Help menu', async () => {
+  it('starts with the search field', async () => {
     await renderSidebar()
 
-    fireEvent.keyDown(screen.getByRole('button', { name: 'Help' }), { key: 'Enter' })
-    fireEvent.click(await screen.findByRole('menuitem', { name: 'About Notvex' }))
+    const first = document.querySelector(
+      '[data-slot="sidebar"] button, [data-slot="sidebar"] input'
+    )
 
-    expect(await screen.findByRole('heading', { name: 'Settings: about' })).toBeTruthy()
+    expect(first).toBe(screen.getByPlaceholderText('Search…'))
   })
 
   it('locks the vault from the vault menu and drops the decrypted notes and tags', async () => {
