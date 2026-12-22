@@ -142,6 +142,7 @@
     "react-doctor": "^0.5.1",
     "react-dom": "19.2.1",
     "react-markdown": "^10.1.0",
+    "react-resizable-panels": "^4.27.6",
     "rehype-highlight": "^7.0.2",
     "rehype-sanitize": "^6.0.0",
     "remark-gfm": "^4.0.1",

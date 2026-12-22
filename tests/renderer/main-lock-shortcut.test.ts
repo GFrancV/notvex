@@ -25,6 +25,16 @@ vi.mock('@/components/ui/sidebar', () => ({
   SidebarInset: ({ children }: { children: unknown }) => children
 }))
 
+// The note panes measure themselves with ResizeObserver, which jsdom doesn't implement.
+vi.stubGlobal(
+  'ResizeObserver',
+  class {
+    observe = vi.fn()
+    unobserve = vi.fn()
+    disconnect = vi.fn()
+  }
+)
+
 const { Main } = await import('@/views/main')
 const { usePrefsStore } = await import('@/store/prefs.store')
 const { useUiStore } = await import('@/store/ui.store')

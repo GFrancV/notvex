@@ -172,6 +172,7 @@ describe('note list sort sources', () => {
       checkUpdatesOnStartup: true,
       privacyMode: false,
       sidebarCollapsed: false,
+      noteListWidth: 280,
       updateSnooze: null
     }
     ipc.prefs.get.mockResolvedValue({ success: true, data: saved })

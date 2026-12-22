@@ -85,6 +85,7 @@ const SAVED: Prefs = {
   checkUpdatesOnStartup: true,
   privacyMode: true,
   sidebarCollapsed: false,
+  noteListWidth: 280,
   updateSnooze: null
 }
 

@@ -132,7 +132,7 @@ export function NoteList(): ReactNode {
   }
 
   return (
-    <div className="border-border flex w-70 shrink-0 flex-col border-r">
+    <div className="flex min-w-0 flex-1 flex-col">
       {/* Header */}
       <div className="flex h-9 shrink-0 items-center justify-between gap-1.5 px-4">
         <h2 className="text-base">{listTitle()}</h2>

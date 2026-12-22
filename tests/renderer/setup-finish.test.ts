@@ -27,6 +27,7 @@ const prefsAfterCreate: Prefs = {
   checkUpdatesOnStartup: true,
   privacyMode: false,
   sidebarCollapsed: false,
+  noteListWidth: 280,
   updateSnooze: null
 }
 

@@ -3,8 +3,7 @@ import { useEffect } from 'react'
 
 import { CommandPalette } from '@/components/command-palette'
 import { RecoveryKeyUnconfirmedDialog } from '@/components/dialogs/RecoveryKeyUnconfirmedDialog'
-import { NoteEditor } from '@/components/note-editor'
-import { NoteList } from '@/components/note-list'
+import { NotePanes } from '@/components/NotePanes'
 import { Sidebar } from '@/components/sidebar'
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar'
 import { useCreateNote } from '@/hooks/use-create-note'
@@ -96,8 +95,7 @@ export function Main(): ReactNode {
       >
         <Sidebar />
         <SidebarInset className="flex min-w-0 flex-row">
-          <NoteList />
-          <NoteEditor />
+          <NotePanes />
         </SidebarInset>
       </SidebarProvider>
       <CommandPalette />
