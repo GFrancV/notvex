@@ -39,7 +39,7 @@ describe('buildMenuTemplate', () => {
 
   // An exact list, not "contains": a composite role such as viewMenu would bring back Electron's
   // own reload / forceReload / toggleDevTools without naming them here.
-  const VIEW = ['resetZoom', 'zoomIn', 'zoomOut', 'togglefullscreen']
+  const VIEW = ['togglefullscreen']
   it.each([
     ['darwin', ['appMenu', 'fileMenu', 'editMenu', ...VIEW, 'windowMenu']],
     ['win32', ['editMenu', ...VIEW, 'windowMenu']],
