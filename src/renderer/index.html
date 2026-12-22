@@ -6,12 +6,16 @@
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none';" />
     <title>Notvex</title>
     <style>
+      /* Painted behind the app in the --sidebar colour (the title bar's), so the window controls
+         overlay doesn't look like a lighter box before React renders */
       #boot-drag {
         position: absolute;
         top: 0;
         right: 0;
         left: 0;
-        height: 44px;
+        height: 36px;
+        z-index: -1;
+        background-color: #191919;
         -webkit-app-region: drag;
       }
     </style>

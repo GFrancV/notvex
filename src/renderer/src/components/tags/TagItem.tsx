@@ -24,6 +24,8 @@ interface TagItemProps {
   tag: Tag
   count: number
   active: boolean
+  /** The sidebar is an icon rail: just the tag's dot, with its name in a tooltip. */
+  collapsed?: boolean
   onClick: (e: React.MouseEvent) => void
   onToggle: () => void
   onEdit: () => void
@@ -34,12 +36,30 @@ export function TagItem({
   tag,
   count,
   active,
+  collapsed = false,
   onClick,
   onToggle,
   onEdit,
   onDelete
 }: TagItemProps): React.ReactNode {
   const { privacyMode } = usePrivacyMode()
+
+  if (collapsed) {
+    return (
+      <SidebarMenuItem>
+        <SidebarMenuButton
+          isActive={active}
+          onClick={onClick}
+          className="justify-center"
+          aria-label={privacyMode ? 'Filter by hidden tag' : `Filter by ${tag.name}`}
+          tooltip={{ children: <Masked text={tag.name} /> }}
+        >
+          <span className="size-2 rounded-full" style={{ backgroundColor: tag.color }} />
+        </SidebarMenuButton>
+      </SidebarMenuItem>
+    )
+  }
+
   return (
     <SidebarMenuItem>
       {/* A sibling, not a child: Radix Checkbox is a <button>, and nested inside the row

@@ -36,15 +36,16 @@ export function createWindow(takePendingVault: () => PendingVault | null): Brows
     titleBarStyle: 'hidden',
     ...((isWindows || isLinux) && {
       titleBarOverlay: {
-        color: '#0a0a0a', // --card / --sidebar token equivalent
+        color: '#191919', // --sidebar token equivalent
         symbolColor: '#a3a3a3', // --muted-foreground token equivalent
-        height: 40
+        // 1 px short of the title bar, so the bar's bottom border stays visible under the controls
+        height: 35
       }
     }),
     ...(isMac && {
       trafficLightPosition: {
         x: 14,
-        y: 13
+        y: 12
       }
     }),
     webPreferences: {

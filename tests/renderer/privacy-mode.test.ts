@@ -84,6 +84,7 @@ const SAVED: Prefs = {
   noteSort: { field: 'updatedAt', direction: 'desc' },
   checkUpdatesOnStartup: true,
   privacyMode: true,
+  sidebarCollapsed: false,
   updateSnooze: null
 }
 

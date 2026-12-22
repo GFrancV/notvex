@@ -109,7 +109,7 @@ export function Setup(): ReactNode {
   }
 
   return (
-    <div className="bg-background relative flex min-h-screen items-center justify-center p-8">
+    <div className="bg-background relative flex flex-1 items-center justify-center p-8">
       <div className="w-full max-w-md">
         {/* Logo */}
         <div className="mb-8 flex flex-col items-center gap-3">

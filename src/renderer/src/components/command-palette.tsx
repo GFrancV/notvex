@@ -12,6 +12,7 @@ import {
   FileTextIcon,
   FolderOpenIcon,
   LockIcon,
+  PanelLeftIcon,
   PlusIcon,
   RotateCwIcon,
   TagIcon,
@@ -23,6 +24,7 @@ import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard'
 import { useCreateNote } from '@/hooks/use-create-note'
 import { useDuplicateNote } from '@/hooks/use-duplicate-note'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
+import { toggleSidebarCollapsed } from '@/hooks/use-sidebar-collapsed'
 import { loadDebugInfo, openBugReport, openLogsFolder } from '@/lib/bug-report'
 import { opaqueValue } from '@/lib/opaque-value'
 import { requestReload } from '@/lib/reload-window'
@@ -156,6 +158,13 @@ function PaletteContent(): ReactNode {
             <span>{privacyMode ? 'Turn off privacy mode' : 'Turn on privacy mode'}</span>
             <CommandShortcut>
               <Shortcut keys="Mod-Shift-h" />
+            </CommandShortcut>
+          </CommandItem>
+          <CommandItem onSelect={() => run(toggleSidebarCollapsed)}>
+            <PanelLeftIcon />
+            <span>Toggle sidebar</span>
+            <CommandShortcut>
+              <Shortcut keys="Mod-Shift-b" />
             </CommandShortcut>
           </CommandItem>
           <CommandItem

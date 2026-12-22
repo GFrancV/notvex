@@ -116,7 +116,8 @@ describe.each<[keyof Prefs, unknown[], unknown, unknown[]]>([
   ['autoLockMinutes', [0, 1, 480], 15, [-1, 481, 1.5, '15', null, true]],
   ['lockOnMinimize', [true], false, ['true', 1]],
   ['allowScreenCapture', [true], false, ['true', 1]],
-  ['privacyMode', [true], false, ['true', 1, null]]
+  ['privacyMode', [true], false, ['true', 1, null]],
+  ['sidebarCollapsed', [true], false, ['true', 1, null]]
 ])('getPrefs %s', (key, valid, fallback, invalid) => {
   it.each(valid)('keeps a saved %j', (value) => {
     fsState.contents = JSON.stringify({ [key]: value })
@@ -148,6 +149,7 @@ describe('getPrefs', () => {
       noteSort: { field: 'updatedAt', direction: 'desc' },
       checkUpdatesOnStartup: true,
       privacyMode: false,
+      sidebarCollapsed: false,
       updateSnooze: null
     })
   })
@@ -405,6 +407,7 @@ describe('getPrefs with every pref invalid', () => {
       noteSort: { field: 'updatedAt', direction: 'desc' },
       checkUpdatesOnStartup: true,
       privacyMode: false,
+      sidebarCollapsed: false,
       updateSnooze: null
     })
   })

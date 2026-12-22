@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 
 import { ChevronsUpDownIcon, LockIcon, LockOpenIcon } from 'lucide-react'
 import { toast } from 'sonner'
+import { cn } from 'cn'
 
 import { usePickVault } from '@/hooks/use-pick-vault'
 import { notvex } from '@/lib/ipc'
@@ -12,11 +13,13 @@ import { useVaultStore } from '@/store/vault.store'
 import { VaultMenu } from './VaultMenu'
 import { Button } from './ui/button'
 import { DropdownMenuItem } from './ui/dropdown-menu'
+import { Tooltip, TooltipContent, TooltipTrigger } from './ui/tooltip'
 
 export function VaultSwitcher(): ReactNode {
   const { pickNewVault } = usePickVault()
   const { clearSession, setPendingOpenVaultPath, lock } = useVaultStore()
   const currentVaultPath = useVaultStore((s) => s.currentVaultPath)
+  const collapsed = usePrefsStore((s) => s.sidebarCollapsed)
 
   const { load: loadPrefs } = usePrefsStore()
 
@@ -51,20 +54,32 @@ export function VaultSwitcher(): ReactNode {
     if (path) await lock(path)
   }
 
-  return (
-    <VaultMenu
-      trigger={
-        <Button
-          variant="ghost"
-          className="h-9.5 w-full justify-start gap-2.25 rounded-none px-2.75"
-        >
-          <LockOpenIcon className="text-primary size-3.5 shrink-0" />
+  const vaultName = currentVaultPath ? vaultFolderAndName(currentVaultPath) : 'Vault unlocked'
+
+  const trigger = (
+    <Button
+      variant="ghost"
+      className={cn(
+        'gap-2.25',
+        collapsed ? 'size-8 justify-center px-0' : 'h-9.5 w-full justify-start rounded-none px-2.75'
+      )}
+      aria-label={collapsed ? 'Vault menu' : undefined}
+    >
+      <LockOpenIcon className="text-primary size-3.5 shrink-0" />
+      {!collapsed && (
+        <>
           <span className="text-muted-foreground min-w-0 flex-1 truncate text-left text-xs">
-            {currentVaultPath ? vaultFolderAndName(currentVaultPath) : 'Vault unlocked'}
+            {vaultName}
           </span>
           <ChevronsUpDownIcon className="text-muted-foreground size-3 shrink-0" />
-        </Button>
-      }
+        </>
+      )}
+    </Button>
+  )
+
+  const menu = (
+    <VaultMenu
+      trigger={collapsed ? <TooltipTrigger asChild>{trigger}</TooltipTrigger> : trigger}
       currentPath={currentVaultPath}
       onSelect={(path, problem) => {
         if (problem) showVaultFileProblem(problem, path)
@@ -78,5 +93,14 @@ export function VaultSwitcher(): ReactNode {
         Lock vault
       </DropdownMenuItem>
     </VaultMenu>
+  )
+
+  if (!collapsed) return menu
+
+  return (
+    <Tooltip>
+      {menu}
+      <TooltipContent side="right">{vaultName}</TooltipContent>
+    </Tooltip>
   )
 }

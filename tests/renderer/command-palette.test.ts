@@ -21,7 +21,11 @@ const duplicate = vi.hoisted(() => vi.fn(async (): Promise<void> => undefined))
 
 const clipboardWrite = vi.hoisted(() => vi.fn(async () => ({ success: true, data: null })))
 const ipc = vi.hoisted(() => ({
-  notvex: { platform: 'win32', clipboard: { write: clipboardWrite } }
+  notvex: {
+    platform: 'win32',
+    clipboard: { write: clipboardWrite },
+    prefs: { set: vi.fn(async () => ({ success: true, data: null })) }
+  }
 }))
 vi.mock('@/lib/ipc', () => ipc)
 vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
@@ -37,6 +41,7 @@ vi.mock('@/lib/reload-window', () => ({ requestReload: vi.fn(async () => undefin
 const { useCreateNote } = await import('@/hooks/use-create-note')
 const { CommandPalette } = await import('@/components/command-palette')
 const { toast } = await import('sonner')
+const { usePrefsStore } = await import('@/store/prefs.store')
 const { useUiStore } = await import('@/store/ui.store')
 const { useVaultStore } = await import('@/store/vault.store')
 
@@ -300,6 +305,30 @@ describe('command palette note-editing commands', () => {
     useVaultStore.setState({ activeNoteId: 'n-1', noteTagsMap: { 'n-1': ['t-1'] } })
     openPalette([note('n-1', 'alpha', true)])
     expect(editOptions()).toHaveLength(0)
+  })
+})
+
+describe('command palette toggle sidebar', () => {
+  it('lists "Toggle sidebar" with Ctrl Shift B', () => {
+    openPalette([])
+
+    const keys = [
+      ...screen
+        .getByRole('option', { name: /^Toggle sidebar/ })
+        .querySelectorAll('[data-slot="kbd"]')
+    ].map((k) => k.textContent ?? '')
+
+    expect(keys).toEqual(['Ctrl', 'Shift', 'B'])
+  })
+
+  it('collapses the sidebar and closes the palette when picked', async () => {
+    usePrefsStore.setState({ sidebarCollapsed: false })
+    openPalette([])
+
+    await act(async () => fireEvent.click(screen.getByRole('option', { name: /^Toggle sidebar/ })))
+
+    expect(usePrefsStore.getState().sidebarCollapsed).toBe(true)
+    expect(useUiStore.getState().commandPaletteOpen).toBe(false)
   })
 })
 
