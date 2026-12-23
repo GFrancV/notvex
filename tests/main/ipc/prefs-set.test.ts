@@ -93,7 +93,8 @@ describe.each<[string, unknown[], unknown[]]>([
   ['allowScreenCapture', [true, false], ['true', 1]],
   ['lockOnMinimize', [true, false], ['true', 1]],
   ['privacyMode', [true, false], ['true', 1, null]],
-  ['sidebarCollapsed', [true, false], ['true', 1, null]]
+  ['sidebarCollapsed', [true, false], ['true', 1, null]],
+  ['noteListWidth', [220, 400], [219, 401, 280.5, '300', null]]
 ])('prefs:set %s', (key, valid, invalid) => {
   it.each(valid)('accepts %j', async (value) => {
     await expect(setPrefIpc(key, value)).resolves.toEqual({ success: true, data: null })

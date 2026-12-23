@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 
 import { notvex } from '@/lib/ipc'
-import type { NoteSort, Prefs, RecentVault } from '@shared/types'
+import { NOTE_LIST_WIDTH, type NoteSort, type Prefs, type RecentVault } from '@shared/types'
 
 type SettingKey = keyof Omit<Prefs, 'recentVaults' | 'unconfirmedRecoveryVaults' | 'updateSnooze'>
 
@@ -16,6 +16,7 @@ interface PrefsStore {
   checkUpdatesOnStartup: boolean
   privacyMode: boolean
   sidebarCollapsed: boolean
+  noteListWidth: number
   recentVaults: RecentVault[]
   load: () => Promise<void>
   /** Shows the value at once and saves it; reverts and resolves false if the save fails. */
@@ -33,6 +34,7 @@ export const usePrefsStore = create<PrefsStore>((set, get) => ({
   checkUpdatesOnStartup: true,
   privacyMode: false,
   sidebarCollapsed: false,
+  noteListWidth: NOTE_LIST_WIDTH.default,
   recentVaults: [],
 
   load: async () => {
@@ -50,6 +52,7 @@ export const usePrefsStore = create<PrefsStore>((set, get) => ({
         checkUpdatesOnStartup: p.checkUpdatesOnStartup,
         privacyMode: p.privacyMode,
         sidebarCollapsed: p.sidebarCollapsed,
+        noteListWidth: p.noteListWidth,
         recentVaults: p.recentVaults
       })
     } else {

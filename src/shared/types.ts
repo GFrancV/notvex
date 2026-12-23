@@ -36,6 +36,8 @@ export const TAG_NAME_MAX = 24
 // For a password being set (create, change, reset). Unlock never checks it, so older vaults open.
 export const PASSWORD_MIN_LENGTH = 12
 
+export const NOTE_LIST_WIDTH = { min: 220, default: 280, max: 400 } as const
+
 // Files are reported by basename only: full paths never go back to the renderer.
 export interface ImportResult {
   imported: number
@@ -145,6 +147,7 @@ export interface Prefs {
   checkUpdatesOnStartup: boolean
   privacyMode: boolean
   sidebarCollapsed: boolean
+  noteListWidth: number
   // "Remind me later": the version stays hidden from startup checks until `until` (epoch ms)
   updateSnooze: { version: string; until: number } | null
 }

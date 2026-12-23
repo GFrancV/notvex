@@ -132,7 +132,7 @@ export function NoteList(): ReactNode {
   }
 
   return (
-    <div className="border-border flex w-70 shrink-0 flex-col border-r">
+    <div className="flex min-w-0 flex-1 flex-col">
       {/* Header */}
       <div className="flex h-9 shrink-0 items-center justify-between gap-1.5 px-4">
         <h2 className="text-base">{listTitle()}</h2>
@@ -161,8 +161,9 @@ export function NoteList(): ReactNode {
         </div>
       )}
 
-      {/* Padded inside the viewport so it doesn't clip the selection pill's overhang. */}
-      <ScrollArea className="min-h-0 flex-1 [&>[data-slot=scroll-area-viewport]]:px-2.5">
+      {/* Padded inside the viewport so it doesn't clip the selection pill's overhang. Radix wraps
+          the content in a table, which grows past the list instead of truncating long titles. */}
+      <ScrollArea className="min-h-0 flex-1 [&>[data-slot=scroll-area-viewport]]:px-2.5 [&>[data-slot=scroll-area-viewport]>div]:block!">
         {loading ? (
           slowLoad && <p className="text-muted-foreground p-8 text-center text-sm">Loading…</p>
         ) : displayedNotes.length === 0 ? (

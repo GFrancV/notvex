@@ -2,7 +2,7 @@ import { app } from 'electron'
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'fs'
 import { isAbsolute, join } from 'path'
 
-import type { NoteSort, Prefs, RecentVault } from '@shared/types'
+import { NOTE_LIST_WIDTH, type NoteSort, type Prefs, type RecentVault } from '@shared/types'
 
 import { logError } from '../log/log'
 
@@ -18,6 +18,7 @@ const DEFAULTS: Prefs = {
   checkUpdatesOnStartup: true,
   privacyMode: false,
   sidebarCollapsed: false,
+  noteListWidth: NOTE_LIST_WIDTH.default,
   updateSnooze: null
 }
 
@@ -68,6 +69,11 @@ const PREFS_VALIDATORS = {
   checkUpdatesOnStartup: (v: unknown) => typeof v === 'boolean',
   privacyMode: (v: unknown) => typeof v === 'boolean',
   sidebarCollapsed: (v: unknown) => typeof v === 'boolean',
+  noteListWidth: (v: unknown) =>
+    typeof v === 'number' &&
+    Number.isInteger(v) &&
+    v >= NOTE_LIST_WIDTH.min &&
+    v <= NOTE_LIST_WIDTH.max,
   clearClipboardOnLock: (v: unknown) => typeof v === 'boolean',
   clipboardClearSeconds: (v: unknown) =>
     typeof v === 'number' && [0, 10, 30, 60, 120, 300].includes(v),
