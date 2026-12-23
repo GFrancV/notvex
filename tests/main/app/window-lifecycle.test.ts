@@ -15,6 +15,7 @@ vi.mock('electron', async () => {
     }
     webContents = Object.assign(new EventEmitter(), {
       openDevTools: vi.fn(),
+      setZoomLevel: vi.fn(),
       reload: vi.fn()
     })
     loadURL = vi.fn(async () => undefined)
@@ -240,6 +241,16 @@ describe('createWindow: renderer reload / crash (issue #51)', () => {
     expect(cancelPendingConfirmations).toHaveBeenCalledTimes(1)
     expect(closeVaultDrained).toHaveBeenCalledExactlyOnceWith(null)
     expect(markRendererReplaced).toHaveBeenCalledTimes(1)
+  })
+
+  it('resets the zoom level on every page load', () => {
+    const win = createWindow(() => null)
+
+    win.webContents.emit('did-navigate')
+    win.webContents.emit('did-navigate')
+
+    expect(win.webContents.setZoomLevel).toHaveBeenCalledTimes(2)
+    expect(win.webContents.setZoomLevel).toHaveBeenLastCalledWith(0)
   })
 
   // did-start-navigation fires before will-navigate can block the navigation

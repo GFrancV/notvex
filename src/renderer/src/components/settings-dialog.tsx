@@ -101,7 +101,7 @@ export function SettingsDialog({ open, onOpenChange, initialTab = 'security' }: 
             </TabsTrigger>
           </TabsList>
 
-          {/* Scrolls only past the fixed height, e.g. at high zoom; at the default size it fits. */}
+          {/* Scrolls only if the content outgrows the fixed height; at the default size it fits. */}
           <TabsContent value="security" className={PANEL}>
             <SecurityPanel onLockChange={setLocked} />
           </TabsContent>
