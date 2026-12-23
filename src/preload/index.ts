@@ -8,7 +8,6 @@ export type {
   CreateVaultResult,
   GeneratedKeyFile,
   IpcResult,
-  KeyFileOperationResult,
   KeyFileSelection,
   Note,
   NoteFilter,

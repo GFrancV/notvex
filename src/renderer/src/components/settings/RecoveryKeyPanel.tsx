@@ -79,8 +79,8 @@ export function RecoveryKeyPanel({ onBack, onLockChange }: RecoveryKeyPanelProps
       {mnemonic === '' ? (
         <div className="mt-2 space-y-4">
           <p className="text-muted-foreground text-xs">
-            If your password may have been seen too, use Change password instead. It also generates
-            a new recovery key.
+            If your password may have been seen too, change it as well: a new recovery key
+            doesn&apos;t change your password.
           </p>
 
           <Field data-invalid={!!fields.error('current')}>

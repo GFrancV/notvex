@@ -172,8 +172,8 @@ describe('packContainer WAL checkpoint (issue #16 regression)', () => {
     }
   }, 60_000)
 
-  it("doesn't deadlock when rotateVaultCredentials()'s rollback closes the vault", async () => {
-    // The rollback closes from inside the (non-reentrant) lock. The race tells "rejected" from
+  it("doesn't deadlock when rotateVaultCredentials() fails, and keeps the vault open", async () => {
+    // The failure path runs inside the (non-reentrant) lock. The race tells "rejected" from
     // "hung" in 10s instead of the full test timeout.
     vaultDir = mkdtempSync(join(tmpdir(), 'notvex-test-'))
     const vaultPath = join(vaultDir, 'test.nvx')
@@ -198,9 +198,9 @@ describe('packContainer WAL checkpoint (issue #16 regression)', () => {
 
       expect(outcome).toBe('rejected')
       await expect(rotation).rejects.toThrow('simulated transaction failure')
-      expect(isVaultOpen()).toBe(false)
+      expect(isVaultOpen()).toBe(true)
 
-      // The queue is still usable, so doCloseVault() ran to completion.
+      // The queue is still usable, so the failure path ran to completion.
       const pingOrder: string[] = []
       await withVaultLock(async () => {
         pingOrder.push('ping')

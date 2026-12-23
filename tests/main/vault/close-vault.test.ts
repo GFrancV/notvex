@@ -22,8 +22,8 @@ vi.mock('@main/vault/container', async (importOriginal) => {
   return { ...actual, writeContainer: vi.fn(actual.writeContainer) }
 })
 
-// The editor's autosave ends with a queued notes:list resolving with an array; forwarded to
-// doCloseVault it would land in skipPack. The vault is created at the cheapest tier.
+// The editor's autosave ends with a queued notes:list resolving with an array, which the close
+// that follows must not be handed. The vault is created at the cheapest tier.
 describe('closeVault() packs regardless of the previous queued operation (issue #61)', () => {
   const PASSWORD = 'correct horse battery staple'
   let vaultDir: string
@@ -58,8 +58,7 @@ describe('closeVault() packs regardless of the previous queued operation (issue 
   }, 60_000)
 
   // Characterization: a rejected predecessor reaches fn as undefined
-  // (vaultOpLock swallows it), which is the skipPack default. This guards
-  // the rejection path.
+  // (vaultOpLock swallows it). This guards the rejection path.
   it('keeps an edit when the operation before the close rejected', async () => {
     await openVault(vaultPath, PASSWORD)
     const note = await createNote(getDb(), { title: 'Draft', content: 'before' }, getNoteKey())

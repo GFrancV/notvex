@@ -50,6 +50,7 @@ vi.mock('@main/vault/engine', () => ({
   configureKeyFile: vi.fn(),
   removeKeyFile: vi.fn(),
   rotateVaultCredentials: vi.fn(),
+  replaceRecoveryKey: vi.fn(),
   recoveryKeyNeedsReissue: vi.fn(async () => false)
 }))
 vi.mock('@main/vault/db/queries', () => ({}))
@@ -98,64 +99,149 @@ afterEach(() => {
 
 const KF = new Uint8Array([1])
 
-const ISSUERS = [
-  {
-    channel: 'vault:create',
-    fn: 'createVault',
-    args: ['/vaults/new.nvx', 'pw', 4],
-    path: '/vaults/new.nvx'
-  },
-  { channel: 'vault:change-password', fn: 'changePassword', args: ['old', 'new'], path: VAULT },
-  { channel: 'vault:configure-key-file', fn: 'configureKeyFile', args: ['pw', KF], path: VAULT },
-  { channel: 'vault:remove-key-file', fn: 'removeKeyFile', args: ['pw', KF], path: VAULT },
+const CREATE = {
+  channel: 'vault:create',
+  fn: 'createVault',
+  args: ['/vaults/new.nvx', 'pw', 4],
+  path: '/vaults/new.nvx'
+} as const
+
+// The handlers that replace an existing vault's words: the old ones die at the rename.
+const ROTATORS = [
   { channel: 'vault:rotate-credentials', fn: 'rotateVaultCredentials', args: ['new'], path: VAULT },
   {
     channel: 'vault:regenerate-recovery-key',
-    fn: 'changePassword',
+    fn: 'replaceRecoveryKey',
     args: ['pw', KF],
     path: VAULT
-  },
-  { channel: 'vault:change-kdf-level', fn: 'changePassword', args: [5, 'pw', KF], path: VAULT }
+  }
 ] as const
 
-describe.each(ISSUERS)('$channel', ({ channel, fn, args, path }) => {
-  it('marks the vault unconfirmed before returning the mnemonic', async () => {
-    vi.mocked(vault[fn]).mockResolvedValue(MNEMONIC as never)
-    await expect(invoke(channel, ...args)).resolves.toEqual({ success: true, data: MNEMONIC })
-    expect(prefs.markRecoveryUnconfirmed).toHaveBeenCalledExactlyOnceWith(path)
-    expect(ipc.isRecoveryConfirmPending()).toBe(true)
-  })
+const ISSUERS = [CREATE, ...ROTATORS] as const
 
+// Credential changes keep the recovery key, so nothing new is on screen to confirm.
+const KEEPERS = [
+  { channel: 'vault:change-password', fn: 'changePassword', args: ['old', 'new'] },
+  { channel: 'vault:configure-key-file', fn: 'configureKeyFile', args: ['pw', KF] },
+  { channel: 'vault:remove-key-file', fn: 'removeKeyFile', args: ['pw', KF] },
+  { channel: 'vault:change-kdf-level', fn: 'changePassword', args: [5, 'pw', KF] }
+] as const
+
+describe.each(KEEPERS)('$channel', ({ channel, fn, args }) => {
+  it('replies with no words and leaves the recovery key confirmed', async () => {
+    vi.mocked(vault[fn]).mockResolvedValue(undefined)
+
+    const reply = await invoke(channel, ...args)
+
+    expect(reply).toEqual({ success: true, data: null })
+    expect(prefs.markRecoveryUnconfirmed).not.toHaveBeenCalled()
+    expect(ipc.isRecoveryConfirmPending()).toBe(false)
+  })
+})
+
+describe.each(ISSUERS)('$channel', ({ channel, fn, args }) => {
   it('does not mark the vault when the change fails', async () => {
     vi.mocked(vault[fn]).mockRejectedValue(new Error('nope'))
     await expect(invoke(channel, ...args)).resolves.toMatchObject({ success: false })
     expect(prefs.markRecoveryUnconfirmed).not.toHaveBeenCalled()
     expect(ipc.isRecoveryConfirmPending()).toBe(false)
   })
+})
+
+describe('vault:create', () => {
+  it('marks the vault unconfirmed before returning the mnemonic', async () => {
+    vi.mocked(vault.createVault).mockResolvedValue(MNEMONIC)
+    await expect(invoke(CREATE.channel, ...CREATE.args)).resolves.toEqual({
+      success: true,
+      data: MNEMONIC
+    })
+    expect(prefs.markRecoveryUnconfirmed).toHaveBeenCalledExactlyOnceWith(CREATE.path)
+    expect(ipc.isRecoveryConfirmPending()).toBe(true)
+  })
 
   it('still returns the mnemonic when prefs.json cannot be written', async () => {
-    vi.mocked(vault[fn]).mockResolvedValue(MNEMONIC as never)
+    vi.mocked(vault.createVault).mockResolvedValue(MNEMONIC)
     vi.mocked(prefs.markRecoveryUnconfirmed).mockImplementationOnce(() => {
       throw new Error('EACCES')
     })
-    await expect(invoke(channel, ...args)).resolves.toEqual({ success: true, data: MNEMONIC })
+    await expect(invoke(CREATE.channel, ...CREATE.args)).resolves.toEqual({
+      success: true,
+      data: MNEMONIC
+    })
     // Only the next-unlock warning is lost: the soft locks still wait for this key.
     expect(ipc.isRecoveryConfirmPending()).toBe(true)
   })
 })
 
+describe.each(ROTATORS)('$channel', ({ channel, fn, args, path }) => {
+  // Stands in for the engine: runs the handler's beforeReplace where the rename would follow,
+  // then succeeds or fails after it.
+  function rotation(after: 'succeeds' | 'fails'): void {
+    vi.mocked(vault[fn]).mockImplementationOnce((async (...callArgs: unknown[]) => {
+      ;(callArgs.at(-1) as () => void)()
+      if (after === 'fails') throw new Error("Couldn't save the vault")
+      return MNEMONIC
+    }) as never)
+  }
+
+  it('marks the vault unconfirmed before the new key replaces the vault', async () => {
+    let markedBeforeReplace = 0
+    vi.mocked(vault[fn]).mockImplementationOnce((async (...callArgs: unknown[]) => {
+      ;(callArgs.at(-1) as () => void)()
+      markedBeforeReplace = vi.mocked(prefs.markRecoveryUnconfirmed).mock.calls.length
+      return MNEMONIC
+    }) as never)
+
+    await expect(invoke(channel, ...args)).resolves.toEqual({ success: true, data: MNEMONIC })
+
+    expect(markedBeforeReplace).toBe(1)
+    expect(prefs.markRecoveryUnconfirmed).toHaveBeenCalledExactlyOnceWith(path)
+  })
+
+  it('a failed prefs write stops the change, and the old words keep working', async () => {
+    rotation('succeeds')
+    vi.mocked(prefs.markRecoveryUnconfirmed).mockImplementationOnce(() => {
+      throw new Error('EACCES')
+    })
+
+    await expect(invoke(channel, ...args)).resolves.toEqual({
+      success: false,
+      error: "Couldn't generate a new recovery key: Notvex can't write its settings file"
+    })
+    expect(ipc.isRecoveryConfirmPending()).toBe(false)
+  })
+
+  it.each([
+    { before: 'confirmed', wasUnconfirmed: false, cleared: true },
+    { before: 'already unconfirmed', wasUnconfirmed: true, cleared: false }
+  ])(
+    'a change that fails after marking leaves the words as they were: $before',
+    async ({ wasUnconfirmed, cleared }) => {
+      vi.mocked(prefs.isRecoveryUnconfirmed).mockReturnValue(wasUnconfirmed)
+      rotation('fails')
+
+      await expect(invoke(channel, ...args)).resolves.toMatchObject({ success: false })
+
+      expect(vi.mocked(prefs.clearRecoveryUnconfirmed).mock.calls).toEqual(cleared ? [[path]] : [])
+      expect(ipc.isRecoveryConfirmPending()).toBe(false)
+    }
+  )
+})
+
 describe('vault:regenerate-recovery-key', () => {
-  it('re-keys under the same password, which is what issues the new recovery key', async () => {
-    vi.mocked(vault.changePassword).mockResolvedValue(MNEMONIC as never)
+  it('replaces the recovery key, checking the password and key file', async () => {
+    vi.mocked(vault.replaceRecoveryKey).mockResolvedValue(MNEMONIC)
 
     await invoke('vault:regenerate-recovery-key', 'pw', KF)
 
-    expect(vault.changePassword).toHaveBeenCalledExactlyOnceWith('pw', 'pw', KF)
+    expect(vault.replaceRecoveryKey).toHaveBeenCalledExactlyOnceWith('pw', KF, expect.any(Function))
     expect(ipc.isRecoveryConfirmPending()).toBe(true)
   })
 
   it('reports a wrong password and leaves the flag alone', async () => {
-    vi.mocked(vault.changePassword).mockRejectedValue(new Error('Incorrect password or key file'))
+    vi.mocked(vault.replaceRecoveryKey).mockRejectedValue(
+      new Error('Incorrect password or key file')
+    )
 
     await expect(invoke('vault:regenerate-recovery-key', 'wrong')).resolves.toEqual({
       success: false,
@@ -213,7 +299,7 @@ describe('soft locks while a new key is on screen', () => {
     vi.useFakeTimers()
     await load()
     vi.mocked(prefs.getPref).mockReturnValue(1)
-    vi.mocked(vault.changePassword).mockResolvedValue(MNEMONIC as never)
+    vi.mocked(vault.replaceRecoveryKey).mockResolvedValue(MNEMONIC)
   })
 
   // Module mocks survive resetModules, so the defaults the other tests rely on come back here.
@@ -223,7 +309,7 @@ describe('soft locks while a new key is on screen', () => {
   })
 
   it('auto-lock waits until the key is confirmed', async () => {
-    await invoke('vault:change-password', 'old', 'new')
+    await invoke('vault:regenerate-recovery-key', 'pw', KF)
     expect(ipc.isRecoveryConfirmPending()).toBe(true)
 
     await vi.advanceTimersByTimeAsync(5 * MINUTE)
@@ -235,16 +321,24 @@ describe('soft locks while a new key is on screen', () => {
     expect(vault.closeVault).toHaveBeenCalledOnce()
   })
 
-  const ROTATIONS = ISSUERS.filter(({ channel }) => channel !== 'vault:create')
+  // Every rotation holds the soft locks while it runs; only one that issued words keeps them.
+  const ROTATIONS = [
+    ...ISSUERS.filter(({ channel }) => channel !== 'vault:create').map((row) => ({
+      ...row,
+      result: MNEMONIC,
+      issuesWords: true
+    })),
+    ...KEEPERS.map((row) => ({ ...row, result: undefined, issuesWords: false }))
+  ]
 
   it.each(ROTATIONS)(
     '$channel: soft locks wait while the rotation runs',
-    async ({ channel, fn, args }) => {
+    async ({ channel, fn, args, result, issuesWords }) => {
       let finishRekey!: () => void
       const rekey = new Promise<void>((resolve) => (finishRekey = resolve))
       vi.mocked(vault[fn]).mockImplementationOnce(async () => {
         await rekey
-        return MNEMONIC as never
+        return result as never
       })
 
       const rotation = invoke(channel, ...args)
@@ -253,7 +347,7 @@ describe('soft locks while a new key is on screen', () => {
 
       finishRekey()
       await rotation
-      expect(ipc.isRecoveryConfirmPending()).toBe(true)
+      expect(ipc.isRecoveryConfirmPending()).toBe(issuesWords)
     }
   )
 
@@ -274,7 +368,7 @@ describe('soft locks while a new key is on screen', () => {
   })
 
   it('any close drops the pending key, so the next session auto-locks', async () => {
-    await invoke('vault:change-password', 'old', 'new')
+    await invoke('vault:regenerate-recovery-key', 'pw', KF)
 
     await ipc.closeVaultDrained(null)
 
@@ -284,9 +378,10 @@ describe('soft locks while a new key is on screen', () => {
   it('a lock queued behind a rekey still leaves the next session able to auto-lock', async () => {
     let finishRekey!: () => void
     const rekey = new Promise<void>((resolve) => (finishRekey = resolve))
-    vi.mocked(vault.changePassword).mockImplementationOnce(async () => {
+    vi.mocked(vault.replaceRecoveryKey).mockImplementationOnce(async (...callArgs) => {
+      callArgs[2]?.()
       await rekey
-      return MNEMONIC as never
+      return MNEMONIC
     })
     // closeVault() queues behind the rekey on the vault lock, and takes a while to pack and close.
     vi.mocked(vault.closeVault).mockImplementationOnce(async () => {
@@ -296,7 +391,7 @@ describe('soft locks while a new key is on screen', () => {
       return { packFailed: false }
     })
 
-    const change = invoke('vault:change-password', 'old', 'new')
+    const change = invoke('vault:regenerate-recovery-key', 'pw', KF)
     const lock = ipc.lockVaultAndNotify(null)
     finishRekey()
     await vi.advanceTimersByTimeAsync(0)
@@ -308,7 +403,7 @@ describe('soft locks while a new key is on screen', () => {
   })
 
   it('confirming releases the soft locks even when prefs.json cannot be written', async () => {
-    await invoke('vault:change-password', 'old', 'new')
+    await invoke('vault:regenerate-recovery-key', 'pw', KF)
     vi.mocked(prefs.clearRecoveryUnconfirmed).mockImplementationOnce(() => {
       throw new Error('EACCES')
     })
@@ -319,11 +414,11 @@ describe('soft locks while a new key is on screen', () => {
   })
 
   it('a failed rotation that closed the vault drops the pending key', async () => {
-    await invoke('vault:change-password', 'old', 'new')
-    vi.mocked(vault.changePassword).mockRejectedValueOnce(new Error('rekey failed'))
+    await invoke('vault:regenerate-recovery-key', 'pw', KF)
+    vi.mocked(vault.replaceRecoveryKey).mockRejectedValueOnce(new Error('rekey failed'))
     vi.mocked(vault.isVaultOpen).mockReturnValue(false)
 
-    await invoke('vault:change-password', 'new', 'newer')
+    await invoke('vault:regenerate-recovery-key', 'pw', KF)
 
     expect(ipc.isRecoveryConfirmPending()).toBe(false)
   })

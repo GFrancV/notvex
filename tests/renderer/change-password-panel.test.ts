@@ -4,6 +4,9 @@ import { createElement } from 'react'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+const toast = vi.hoisted(() => ({ success: vi.fn() }))
+vi.mock('sonner', () => ({ toast }))
+
 const ipc = vi.hoisted(() => ({
   getHasKeyFile: vi.fn(),
   changePassword: vi.fn(),
@@ -22,7 +25,6 @@ vi.mock('@/lib/ipc', () => ({
 
 const { ChangePasswordPanel } = await import('@/components/settings/ChangePasswordPanel')
 
-const MNEMONIC = 'one two three four five six seven eight nine ten eleven twelve'
 const onBack = vi.fn()
 const onLockChange = vi.fn()
 
@@ -66,11 +68,11 @@ describe('ChangePasswordPanel', () => {
   })
 })
 
-// Main re-keys the vault before the mnemonic comes back, so leaving the panel from submit until
-// the new recovery key is confirmed would lose that key for good.
-describe('ChangePasswordPanel: locking while the recovery key is at stake', () => {
-  it('stays locked from submit until the new recovery key is confirmed', async () => {
-    ipc.changePassword.mockResolvedValue({ success: true, data: { mnemonic: MNEMONIC } })
+// Leaving while main re-encrypts would let the panel unmount under a rotation that is still
+// running, so the subpage stays locked until main answers.
+describe('ChangePasswordPanel: locking while the vault re-encrypts', () => {
+  it('finishes without a words step: unlocks, goes back to Security and says the password changed', async () => {
+    ipc.changePassword.mockResolvedValue({ success: true, data: undefined })
     await submitValidForm()
 
     expect(ipc.changePassword).toHaveBeenCalledWith(
@@ -78,32 +80,11 @@ describe('ChangePasswordPanel: locking while the recovery key is at stake', () =
       'new password 456',
       undefined
     )
-    expect(onLockChange).toHaveBeenLastCalledWith(true)
-    await screen.findByRole('heading', { name: 'Save your new recovery key' })
-    expect(back().hasAttribute('disabled')).toBe(true)
-    expect(screen.getByRole('button', { name: 'Done' }).hasAttribute('disabled')).toBe(true)
+    expect(onLockChange.mock.calls).toEqual([[true], [false]])
+    expect(onBack).toHaveBeenCalledOnce()
+    expect(toast.success).toHaveBeenCalledExactlyOnceWith('Password changed')
+    expect(screen.queryByRole('heading', { name: 'Save your new recovery key' })).toBeNull()
     expect(ipc.confirmRecoverySaved).not.toHaveBeenCalled()
-
-    fireEvent.click(screen.getByLabelText('Recovery key saved somewhere safe'))
-    fireEvent.click(screen.getByRole('button', { name: 'Done' }))
-
-    expect(ipc.confirmRecoverySaved).toHaveBeenCalledOnce()
-    expect(onLockChange).toHaveBeenLastCalledWith(false)
-    expect(onBack).toHaveBeenCalledOnce()
-  })
-
-  // main keeps the vault flagged, so the next unlock warns instead
-  it('still leaves the step when confirming the recovery key fails', async () => {
-    ipc.changePassword.mockResolvedValue({ success: true, data: { mnemonic: MNEMONIC } })
-    ipc.confirmRecoverySaved.mockRejectedValue(new Error('IPC gone'))
-    await submitValidForm()
-
-    await screen.findByRole('heading', { name: 'Save your new recovery key' })
-    fireEvent.click(screen.getByLabelText('Recovery key saved somewhere safe'))
-    fireEvent.click(screen.getByRole('button', { name: 'Done' }))
-
-    expect(onLockChange).toHaveBeenLastCalledWith(false)
-    expect(onBack).toHaveBeenCalledOnce()
   })
 
   it('unlocks when the change call itself rejects', async () => {

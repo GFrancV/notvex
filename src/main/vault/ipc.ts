@@ -50,6 +50,7 @@ import {
   openVaultWithRecovery,
   packContainer,
   removeKeyFile,
+  replaceRecoveryKey,
   recoveryKeyNeedsReissue,
   rotateVaultCredentials,
   withVaultLock
@@ -79,15 +80,49 @@ import {
   withRotation
 } from './session'
 
-// Called by every handler that hands out a new recovery key, before it returns. The old key is
-// already invalid, so a failed prefs write must not keep the new one from reaching the user: the
-// next unlock just won't warn if it is lost.
+// Called once a new vault is written, before its words are returned. A failed prefs write must
+// not keep them from reaching the user: the next unlock just won't warn if they are lost.
 function markIssuedRecoveryKey(vaultPath: string): void {
   markKeyOnScreen()
   try {
     markRecoveryUnconfirmed(vaultPath)
   } catch (e) {
     logError('recovery key: mark unconfirmed failed:', e)
+  }
+}
+
+// Replacing a vault's words kills the old ones at the rename, so the new ones are recorded as
+// unconfirmed before it: a crash before the user saw them still leaves the next unlock a warning.
+// A failed prefs write therefore stops the change, while the old words still work.
+async function issueRecoveryKey<T>(
+  vaultPath: string,
+  issue: (beforeReplace: () => void) => Promise<T>
+): Promise<T> {
+  const wasUnconfirmed = isRecoveryUnconfirmed(vaultPath)
+  let marked = false
+  try {
+    const result = await issue(() => {
+      try {
+        markRecoveryUnconfirmed(vaultPath)
+      } catch (e) {
+        logError('recovery key: mark unconfirmed failed:', e)
+        throw new Error(
+          "Couldn't generate a new recovery key: Notvex can't write its settings file"
+        )
+      }
+      marked = true
+    })
+    markKeyOnScreen()
+    return result
+  } catch (e) {
+    if (marked && !wasUnconfirmed) {
+      try {
+        clearRecoveryUnconfirmed(vaultPath)
+      } catch (clearErr) {
+        logError('recovery key: clear unconfirmed failed:', clearErr)
+      }
+    }
+    throw e
   }
 }
 
@@ -413,9 +448,8 @@ export function registerVaultHandlers(takePendingVault: () => PendingVault | nul
           requireVault()
           touchActivity()
           const kfContents = keyFileContents ? readKeyFileContents(keyFileContents) : undefined
-          const result = await changePassword(currentPassword, newPassword, kfContents)
-          markIssuedRecoveryKey(getVaultPath()!)
-          return ok(result)
+          await changePassword(currentPassword, newPassword, kfContents)
+          return ok(null)
         } catch (e) {
           await notifyIfRotationLocked()
           return fail(e)
@@ -434,8 +468,9 @@ export function registerVaultHandlers(takePendingVault: () => PendingVault | nul
           requireVault()
           touchActivity()
           const kfContents = keyFileContents ? readKeyFileContents(keyFileContents) : undefined
-          const result = await changePassword(password, password, kfContents)
-          markIssuedRecoveryKey(getVaultPath()!)
+          const result = await issueRecoveryKey(getVaultPath()!, (beforeReplace) =>
+            replaceRecoveryKey(password, kfContents, beforeReplace)
+          )
           return ok(result)
         } catch (e) {
           await notifyIfRotationLocked()
@@ -450,8 +485,9 @@ export function registerVaultHandlers(takePendingVault: () => PendingVault | nul
       try {
         requireVault()
         touchActivity()
-        const result = await rotateVaultCredentials(newPassword)
-        markIssuedRecoveryKey(getVaultPath()!)
+        const result = await issueRecoveryKey(getVaultPath()!, (beforeReplace) =>
+          rotateVaultCredentials(newPassword, beforeReplace)
+        )
         return ok(result)
       } catch (e) {
         await notifyIfRotationLocked()
@@ -519,9 +555,8 @@ export function registerVaultHandlers(takePendingVault: () => PendingVault | nul
           requireVault()
           touchActivity()
           const kfContents = keyFileContents ? readKeyFileContents(keyFileContents) : undefined
-          const result = await changePassword(password, password, kfContents, kdfLevelId)
-          markIssuedRecoveryKey(getVaultPath()!)
-          return ok(result)
+          await changePassword(password, password, kfContents, kdfLevelId)
+          return ok(null)
         } catch (e) {
           await notifyIfRotationLocked()
           const reason = e instanceof Error ? e.message : String(e)
@@ -633,10 +668,9 @@ export function registerVaultHandlers(takePendingVault: () => PendingVault | nul
         requireVault()
         touchActivity()
         const kfContents = readKeyFileContents(keyFileContents)
-        const result = await configureKeyFile(password, kfContents)
-        markIssuedRecoveryKey(getVaultPath()!)
+        await configureKeyFile(password, kfContents)
         recordVaultUsedNonFatal('vault:configure-key-file', getVaultPath()!)
-        return ok(result)
+        return ok(null)
       } catch (e) {
         await notifyIfRotationLocked()
         return fail(e)
@@ -650,10 +684,9 @@ export function registerVaultHandlers(takePendingVault: () => PendingVault | nul
         requireVault()
         touchActivity()
         const kfContents = readKeyFileContents(keyFileContents)
-        const result = await removeKeyFile(password, kfContents)
-        markIssuedRecoveryKey(getVaultPath()!)
+        await removeKeyFile(password, kfContents)
         recordVaultUsedNonFatal('vault:remove-key-file', getVaultPath()!)
-        return ok(result)
+        return ok(null)
       } catch (e) {
         await notifyIfRotationLocked()
         return fail(e)

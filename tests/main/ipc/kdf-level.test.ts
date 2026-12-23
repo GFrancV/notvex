@@ -59,7 +59,7 @@ describe('vault:change-kdf-level', () => {
     ['without a key file', undefined],
     ['with a key file', new Uint8Array([1, 2, 3])]
   ])('re-keys under the same password at the chosen level, %s', async (_name, keyFile) => {
-    vi.mocked(vault.changePassword).mockResolvedValue({ mnemonic: 'm' })
+    vi.mocked(vault.changePassword).mockResolvedValue(undefined)
 
     await invoke('vault:change-kdf-level', 5, 'pw', keyFile)
 

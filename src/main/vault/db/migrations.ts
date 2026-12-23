@@ -30,6 +30,8 @@ export async function runMigrations(
   // Zeroes freed space so deleted and overwritten notes don't survive in the vault file; the
   // bundled SQLCipher build's default isn't something Notvex can rely on.
   await dbRun(db, 'PRAGMA secure_delete=ON')
+  // SQLCipher doesn't encrypt the temporary files SQLite spills sorts and big queries into.
+  await dbRun(db, 'PRAGMA temp_store=MEMORY')
 
   await dbRun(
     db,

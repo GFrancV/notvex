@@ -5,7 +5,17 @@
  * already been validated by readKeyFileContents() in the IPC handler.
  */
 import { randomBytes, timingSafeEqual } from 'crypto'
-import { existsSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'fs'
+import {
+  closeSync,
+  existsSync,
+  fsyncSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  unlinkSync,
+  writeFileSync
+} from 'fs'
+import { dirname } from 'path'
 
 import type sqlite3 from '@journeyapps/sqlcipher'
 import sqlcipher from '@journeyapps/sqlcipher'
@@ -70,8 +80,8 @@ const KEY_FILE_FACTOR = 0x01
 // for good, leaving the keys un-zeroed. Code already inside calls the unlocked do*() bodies
 // (doPackContainer, doCloseVault) directly.
 //
-// fn is wrapped, not passed to .then(): .then() would hand it the predecessor's result,
-// which doCloseVault would read as skipPack.
+// fn is wrapped, not passed to .then(): .then() would hand it the predecessor's result as its
+// first argument.
 let vaultOpLock: Promise<unknown> = Promise.resolve()
 export function withVaultLock<T>(fn: () => Promise<T>): Promise<T> {
   const run = vaultOpLock.then(() => fn())
@@ -224,13 +234,31 @@ async function runPragmaKey(
   })
 }
 
+// Copies the database into a new file under key. A rekey in place would carry over the free
+// pages a vault keeps from before secure_delete, deleted plaintext included.
+async function exportDatabase(
+  database: sqlite3.Database,
+  path: string,
+  key: Uint8Array
+): Promise<void> {
+  await dbRun(database, 'ATTACH DATABASE ? AS rotated KEY ?', [path, `x'${keyHex(key)}'`])
+  try {
+    await dbRun(database, "SELECT sqlcipher_export('rotated')")
+  } finally {
+    await dbRun(database, 'DETACH DATABASE rotated').catch(() => {})
+  }
+}
+
 // Moves rawKey (WASM-backed or native Uint8Array) into a locked native Buffer
 // and zeros the original immediately.
 function storeKey(rawKey: Uint8Array): Buffer {
-  const secure = allocSecure(rawKey.length)
-  secure.set(rawKey)
-  memzero(rawKey)
-  return secure
+  try {
+    const secure = allocSecure(rawKey.length)
+    secure.set(rawKey)
+    return secure
+  } finally {
+    memzero(rawKey)
+  }
 }
 
 // Frees a secure buffer, falling back to a plain wipe if releasing the
@@ -249,11 +277,48 @@ function freeSessionKeys(keys: SessionKeys): void {
   freeSecureOrWipe(keys.macKey)
 }
 
-// Writes container bytes atomically: write to .tmp then rename.
+// Writes container bytes atomically: write to .tmp and sync it to disk, read it back, then
+// rename. A .tmp that doesn't read back as written never replaces the vault.
 function atomicWrite(filePath: string, bytes: Buffer): void {
   const tmp = filePath + '.tmp'
-  writeFileSync(tmp, bytes)
-  renameSync(tmp, filePath)
+  const fd = openSync(tmp, 'w')
+  try {
+    writeFileSync(fd, bytes)
+    fsyncSync(fd)
+  } finally {
+    closeSync(fd)
+  }
+  if (!readFileSync(tmp).equals(bytes)) {
+    unlinkQuietly(tmp)
+    throw new Error("Couldn't save the vault: the file didn't read back as written")
+  }
+  try {
+    renameSync(tmp, filePath)
+  } catch (err) {
+    // Windows refuses to replace a file that an antivirus, indexer or sync client holds open.
+    logError('[save] rename failed:', err)
+    unlinkQuietly(tmp)
+    throw new Error("Couldn't save the vault: another program may be using the file", {
+      cause: err
+    })
+  }
+  syncFolder(dirname(filePath))
+}
+
+// Makes a rename in folder survive a power cut. The vault is already replaced when this runs, so
+// a failure is only logged. Windows can't open a folder to sync it; NTFS journals the rename.
+function syncFolder(folder: string): void {
+  if (process.platform === 'win32') return
+  try {
+    const fd = openSync(folder, 'r')
+    try {
+      fsyncSync(fd)
+    } finally {
+      closeSync(fd)
+    }
+  } catch (err) {
+    logError('[save] folder sync failed:', err)
+  }
 }
 
 // ─── Keys ─────────────────────────────────────────────────────────────────────
@@ -289,13 +354,17 @@ function dbKeyOf(masterKey: Uint8Array): Uint8Array {
 
 // Zeros masterKey: its secure copy and the subkeys take its place.
 function storeSessionKeys(masterKey: Uint8Array): SessionKeys {
-  const noteKey = kdf(masterKey, 'note-aead')
-  const macKey = kdf(masterKey, 'file-mac')
-  return {
-    masterKey: storeKey(masterKey),
-    noteKey: storeKey(noteKey),
-    macKey: storeKey(macKey)
+  const raw = [masterKey, kdf(masterKey, 'note-aead'), kdf(masterKey, 'file-mac')]
+  const stored: Buffer[] = []
+  try {
+    for (const key of raw) stored.push(storeKey(key))
+  } catch (err) {
+    for (const key of raw) memzero(key)
+    for (const key of stored) freeSecureOrWipe(key)
+    throw err
   }
+  const [mk, noteKey, macKey] = stored
+  return { masterKey: mk, noteKey, macKey }
 }
 
 // Random-filled while a factor is off, so every vault's params block looks the same.
@@ -698,27 +767,16 @@ export async function openVaultWithRecovery(
   )
 }
 
-// Failure path shared by the 4 credential rotations. Precondition: vaultPath hasn't been
-// written yet (commitRotatedContainer() is the last statement of each rollback try), so the
-// container on disk is intact. The temp DB isn't: past reencryptNotes()'s COMMIT its notes
-// are under the discarded new key. So the session closes WITHOUT packing and the user unlocks
-// again; callers pack pending writes before mutating, so nothing is lost.
-// doCloseVault(), not closeVault(): this runs inside withVaultLock.
-async function rollbackCredentialRotation(vaultPath: string): Promise<void> {
-  unlinkQuietly(vaultPath + '.tmp')
-  await doCloseVault(true)
-}
-
 // The rotations' point of no return. Everything that can fail (parsing the new container,
 // allocating the new secure keys, the write itself) runs before vaultPath changes, so a failure
-// still meets rollbackCredentialRotation()'s precondition; after atomicWrite nothing throws.
-function commitRotatedContainer(
+// leaves the session on its previous database and keys; after atomicWrite nothing throws.
+async function commitRotatedContainer(
   open: OpenVault,
   containerBytes: Buffer,
   newMasterKey: Uint8Array,
   hasKeyFile: boolean,
-  recoveryPublicKey: Uint8Array
-): void {
+  rotated: { recoveryPublicKey: Uint8Array; db: sqlite3.Database; path: string }
+): Promise<void> {
   const container = { ...readContainer(containerBytes), dbBytes: Buffer.alloc(0) }
   const newKeys = storeSessionKeys(newMasterKey) // zeros newMasterKey
   try {
@@ -728,12 +786,16 @@ function commitRotatedContainer(
     throw err
   }
 
-  const oldKeys = open.keys
+  const previous = { keys: open.keys, db: open.db, path: open.tempDbPath }
   open.container = container
   open.keys = newKeys
   open.hasKeyFile = hasKeyFile
-  open.recoveryPublicKey = Buffer.from(recoveryPublicKey)
-  freeSessionKeys(oldKeys)
+  open.recoveryPublicKey = Buffer.from(rotated.recoveryPublicKey)
+  open.db = rotated.db
+  open.tempDbPath = rotated.path
+  freeSessionKeys(previous.keys)
+  await closeDatabase(previous.db).catch(() => {})
+  unlinkQuietly(previous.path)
 }
 
 // Throws unless the current credentials give the open vault's master key. Pass the key file only
@@ -766,16 +828,23 @@ function verifyCurrentCredentials(
   }
 }
 
-// The body every credential change shares: a fresh salt and fileId, the vault re-keyed and its
-// notes re-encrypted under the new subkeys, a new recovery key, and the container rewritten. The
-// caller holds withVaultLock, has packed pending writes and has verified whatever it requires.
+// The body every credential change shares: a fresh salt and fileId, the database copied under the
+// new key with its notes re-encrypted under the new subkeys, and the container rewritten. The
+// session keeps its database until the new container is on disk, so a failure leaves it open on
+// the previous key. The new master key is
+// sealed to the vault's recovery key, so its words keep working; newWords replaces that key and
+// returns the new words. beforeReplace runs once the new file is ready and before it replaces the
+// vault; a throw from it fails the change. The caller holds withVaultLock, has packed pending
+// writes and has verified whatever it requires.
 async function rotateMasterKey(params: {
   newPassword: string
   keyFileContents?: Uint8Array
   kdfTier: number
   metaUpdateSql: string
   hasKeyFile: boolean
-}): Promise<{ mnemonic: string }> {
+  newWords: boolean
+  beforeReplace?: () => void
+}): Promise<string | undefined> {
   const open = requireOpenVault()
   const factorTypes = params.hasKeyFile ? KEY_FILE_FACTOR : 0
   const head: ContainerHead = {
@@ -799,48 +868,59 @@ async function rotateMasterKey(params: {
     newDbKey = dbKeyOf(newMasterKey)
     newNoteKey = kdf(newMasterKey, 'note-aead')
 
-    const mnemonic = generateMnemonic()
-    const recovery = recoveryKeyPair(mnemonic)
-    memzero(recovery.privateKey)
+    const mnemonic = params.newWords ? generateMnemonic() : undefined
+    let recoveryPublicKey: Uint8Array = open.recoveryPublicKey
+    if (mnemonic) {
+      const recovery = recoveryKeyPair(mnemonic)
+      memzero(recovery.privateKey)
+      recoveryPublicKey = recovery.publicKey
+    }
 
+    const rotatedPath = makeTempDbPath()
+    let rotated: sqlite3.Database | null = null
     try {
-      // Re-key in-place, inside the rollback try (see rollbackCredentialRotation()).
-      await runPragmaKey(open.db, 'rekey', newDbKey)
+      await exportDatabase(open.db, rotatedPath, newDbKey)
+      rotated = await openDatabase(rotatedPath)
+      await runPragmaKey(rotated, 'key', newDbKey)
+      await runMigrations(rotated)
 
-      await dbRun(open.db, 'BEGIN TRANSACTION')
+      await dbRun(rotated, 'BEGIN TRANSACTION')
       try {
-        await dbRun(open.db, params.metaUpdateSql)
-        await dbRun(open.db, 'UPDATE vault_meta SET recovery_public_key = ? WHERE id = 1', [
-          Buffer.from(recovery.publicKey)
+        await dbRun(rotated, params.metaUpdateSql)
+        await dbRun(rotated, 'UPDATE vault_meta SET recovery_public_key = ? WHERE id = 1', [
+          Buffer.from(recoveryPublicKey)
         ])
-        await reencryptNotes(open.db, open.keys.noteKey, newNoteKey)
-        await dbRun(open.db, 'COMMIT')
+        await reencryptNotes(rotated, open.keys.noteKey, newNoteKey)
+        await dbRun(rotated, 'COMMIT')
       } catch (txErr) {
-        await dbRun(open.db, 'ROLLBACK').catch(() => {})
+        await dbRun(rotated, 'ROLLBACK').catch(() => {})
         throw txErr
       }
 
-      await dbRun(open.db, 'PRAGMA wal_checkpoint(FULL)')
+      await dbRun(rotated, 'PRAGMA wal_checkpoint(FULL)')
+      await verifyRotatedCopy(open, rotated, newNoteKey)
 
       const containerBytes = buildContainer({
         head,
         passwordDerived,
         factorTypes,
         masterKey: newMasterKey,
-        recoveryPublicKey: recovery.publicKey,
-        dbBytes: readFileSync(open.tempDbPath)
+        recoveryPublicKey,
+        dbBytes: readFileSync(rotatedPath)
       })
-      commitRotatedContainer(
-        open,
-        containerBytes,
-        newMasterKey,
-        params.hasKeyFile,
-        recovery.publicKey
-      )
+      verifyBuiltContainer(containerBytes, passwordDerived, newMasterKey, params.keyFileContents)
+      params.beforeReplace?.()
+      await commitRotatedContainer(open, containerBytes, newMasterKey, params.hasKeyFile, {
+        recoveryPublicKey,
+        db: rotated,
+        path: rotatedPath
+      })
 
-      return { mnemonic }
+      return mnemonic
     } catch (err) {
-      await rollbackCredentialRotation(open.path)
+      unlinkQuietly(open.path + '.tmp')
+      if (rotated) await closeDatabase(rotated).catch(() => {})
+      unlinkQuietly(rotatedPath)
       throw err
     }
   } finally {
@@ -849,29 +929,44 @@ async function rotateMasterKey(params: {
   }
 }
 
-export function changePassword(
+export async function changePassword(
   currentPassword: string,
   newPassword: string,
   keyFileContents?: Uint8Array,
   kdfTier?: number
-): Promise<{ mnemonic: string }> {
-  return withVaultLock(() =>
+): Promise<void> {
+  await withVaultLock(() =>
     doChangePassword(currentPassword, newPassword, keyFileContents, kdfTier)
   )
+}
+
+// New words for the open vault: the previous ones stop opening it. beforeReplace: see
+// rotateMasterKey.
+export async function replaceRecoveryKey(
+  password: string,
+  keyFileContents?: Uint8Array,
+  beforeReplace: () => void = () => {}
+): Promise<{ mnemonic: string }> {
+  const mnemonic = await withVaultLock(() =>
+    doChangePassword(password, password, keyFileContents, undefined, beforeReplace)
+  )
+  return { mnemonic: mnemonic! }
 }
 
 async function doChangePassword(
   currentPassword: string,
   newPassword: string,
-  keyFileContents?: Uint8Array,
-  kdfTier?: number
-): Promise<{ mnemonic: string }> {
+  keyFileContents: Uint8Array | undefined,
+  kdfTier: number | undefined,
+  // Given only when the change issues new words.
+  beforeReplace?: () => void
+): Promise<string | undefined> {
   // The same password means no new one is being chosen (a level change or a new recovery key), so
   // a vault whose password predates the length rule keeps working; authentication alone decides.
   if (newPassword !== currentPassword) requireNewPasswordLength(newPassword)
   const open = requireOpenVault()
 
-  // Pack pending writes first: a failed rotation closes without packing.
+  // Pack first: a crash during the rotation, which takes seconds, then loses nothing.
   await doPackContainer()
   verifyCurrentCredentials(open, currentPassword, open.hasKeyFile ? keyFileContents : undefined)
 
@@ -880,19 +975,29 @@ async function doChangePassword(
     keyFileContents,
     kdfTier: kdfTier ?? open.container.kdfTier,
     metaUpdateSql: 'UPDATE vault_meta SET version = 2 WHERE id = 1',
-    hasKeyFile: open.hasKeyFile
+    hasKeyFile: open.hasKeyFile,
+    newWords: beforeReplace !== undefined,
+    beforeReplace
   })
 }
 
-export function rotateVaultCredentials(newPassword: string): Promise<{ mnemonic: string }> {
-  return withVaultLock(() => doRotateVaultCredentials(newPassword))
+// beforeReplace: see rotateMasterKey.
+export async function rotateVaultCredentials(
+  newPassword: string,
+  beforeReplace: () => void = () => {}
+): Promise<{ mnemonic: string }> {
+  const mnemonic = await withVaultLock(() => doRotateVaultCredentials(newPassword, beforeReplace))
+  return { mnemonic: mnemonic! }
 }
 
-async function doRotateVaultCredentials(newPassword: string): Promise<{ mnemonic: string }> {
+async function doRotateVaultCredentials(
+  newPassword: string,
+  beforeReplace: () => void
+): Promise<string | undefined> {
   requireNewPasswordLength(newPassword)
   const open = requireOpenVault()
 
-  // Pack pending writes first: a failed rotation closes without packing.
+  // Pack first: a crash during the rotation, which takes seconds, then loses nothing.
   await doPackContainer()
 
   // Recovery never asks for the key file, so the vault leaves recovery without one.
@@ -900,25 +1005,27 @@ async function doRotateVaultCredentials(newPassword: string): Promise<{ mnemonic
     newPassword,
     kdfTier: open.container.kdfTier,
     metaUpdateSql: 'UPDATE vault_meta SET has_key_file = 0 WHERE id = 1',
-    hasKeyFile: false
+    hasKeyFile: false,
+    newWords: true,
+    beforeReplace
   })
 }
 
 // Add or change the key file on the open vault.
-export function configureKeyFile(
+export async function configureKeyFile(
   password: string,
   keyFileContents: Uint8Array
-): Promise<{ mnemonic: string }> {
-  return withVaultLock(() => doConfigureKeyFile(password, keyFileContents))
+): Promise<void> {
+  await withVaultLock(() => doConfigureKeyFile(password, keyFileContents))
 }
 
 async function doConfigureKeyFile(
   password: string,
   keyFileContents: Uint8Array
-): Promise<{ mnemonic: string }> {
+): Promise<string | undefined> {
   const open = requireOpenVault()
 
-  // Pack pending writes first: a failed rotation closes without packing.
+  // Pack first: a crash during the rotation, which takes seconds, then loses nothing.
   await doPackContainer()
   verifyCurrentCredentials(open, password, open.hasKeyFile ? keyFileContents : undefined)
 
@@ -927,28 +1034,26 @@ async function doConfigureKeyFile(
     keyFileContents,
     kdfTier: open.container.kdfTier,
     metaUpdateSql: 'UPDATE vault_meta SET has_key_file = 1, version = 2 WHERE id = 1',
-    hasKeyFile: true
+    hasKeyFile: true,
+    newWords: false
   })
 }
 
 // Remove the key file from the open vault. Requires the current password + key file.
-export function removeKeyFile(
-  password: string,
-  keyFileContents: Uint8Array
-): Promise<{ mnemonic: string }> {
-  return withVaultLock(() => doRemoveKeyFile(password, keyFileContents))
+export async function removeKeyFile(password: string, keyFileContents: Uint8Array): Promise<void> {
+  await withVaultLock(() => doRemoveKeyFile(password, keyFileContents))
 }
 
 async function doRemoveKeyFile(
   password: string,
   keyFileContents: Uint8Array
-): Promise<{ mnemonic: string }> {
+): Promise<string | undefined> {
   const open = requireOpenVault()
   if (!open.hasKeyFile) {
     throw new Error('No key file is configured for this vault')
   }
 
-  // Pack pending writes first: a failed rotation closes without packing.
+  // Pack first: a crash during the rotation, which takes seconds, then loses nothing.
   await doPackContainer()
   verifyCurrentCredentials(open, password, keyFileContents)
 
@@ -956,7 +1061,8 @@ async function doRemoveKeyFile(
     newPassword: password,
     kdfTier: open.container.kdfTier,
     metaUpdateSql: 'UPDATE vault_meta SET has_key_file = 0 WHERE id = 1',
-    hasKeyFile: false
+    hasKeyFile: false,
+    newWords: false
   })
 }
 
@@ -976,9 +1082,7 @@ export function closeVault(): Promise<{ packFailed: boolean }> {
   return withVaultLock(doCloseVault)
 }
 
-// skipPack: only rollbackCredentialRotation() passes true; packing then would overwrite the
-// intact container with an unreadable one (see its comment).
-async function doCloseVault(skipPack = false): Promise<{ packFailed: boolean }> {
+async function doCloseVault(): Promise<{ packFailed: boolean }> {
   let packFailed = false
   if (!vault) {
     releaseLock()
@@ -987,15 +1091,13 @@ async function doCloseVault(skipPack = false): Promise<{ packFailed: boolean }> 
   const open = vault
   // Pack while db is still open so the checkpoint runs through it. doPackContainer(), not
   // packContainer(): already inside withVaultLock.
-  if (!skipPack) {
-    try {
-      await doPackContainer()
-    } catch (e) {
-      // Don't throw on close, not even from here: the key wipe and lock release
-      // below depend on it.
-      logError('[close] pack failed:', e)
-      packFailed = true
-    }
+  try {
+    await doPackContainer()
+  } catch (e) {
+    // Don't throw on close, not even from here: the key wipe and lock release
+    // below depend on it.
+    logError('[close] pack failed:', e)
+    packFailed = true
   }
   vault = null
   await closeDatabase(open.db).catch(() => {})
@@ -1003,6 +1105,79 @@ async function doCloseVault(skipPack = false): Promise<{ packFailed: boolean }> 
   freeSessionKeys(open.keys)
   releaseLock()
   return { packFailed }
+}
+
+const COPY_UNVERIFIED = "Couldn't re-encrypt the vault: the new copy didn't match it"
+
+// Nothing replaces the vault until the copy has been read back: fully checkpointed into its
+// file, sound, and holding every row the session does, each note's text the same under the new
+// key. Notes carry no AAD, so decrypting alone wouldn't catch two notes' texts swapped.
+async function verifyRotatedCopy(
+  open: OpenVault,
+  rotated: sqlite3.Database,
+  newNoteKey: Uint8Array
+): Promise<void> {
+  const checkpoint = await dbGet<{ log: number; checkpointed: number }>(
+    rotated,
+    'PRAGMA wal_checkpoint(PASSIVE)'
+  )
+  const integrity = await dbGet<{ integrity_check: string }>(rotated, 'PRAGMA integrity_check')
+  if (checkpoint?.log !== checkpoint?.checkpointed || integrity?.integrity_check !== 'ok') {
+    throw new Error(COPY_UNVERIFIED)
+  }
+
+  for (const sql of [
+    'SELECT * FROM tags ORDER BY id',
+    'SELECT * FROM note_tags ORDER BY note_id, tag_id',
+    'SELECT id, is_pinned, is_trashed, created_at, updated_at, trashed_at FROM notes ORDER BY id'
+  ]) {
+    const [was, now] = await Promise.all([dbAll(open.db, sql), dbAll(rotated, sql)])
+    if (JSON.stringify(was) !== JSON.stringify(now)) throw new Error(COPY_UNVERIFIED)
+  }
+
+  const sql = 'SELECT id, title, title_iv, content, content_iv FROM notes ORDER BY id'
+  const [was, now] = await Promise.all([dbAll<RawNote>(open.db, sql), dbAll<RawNote>(rotated, sql)])
+  const text = (note: RawNote, key: Uint8Array): string[] => [
+    decryptField(new Uint8Array(note.title), new Uint8Array(note.title_iv), key),
+    decryptField(new Uint8Array(note.content), new Uint8Array(note.content_iv), key)
+  ]
+  try {
+    for (const [i, note] of was.entries()) {
+      const [title, content] = text(note, open.keys.noteKey)
+      const [newTitle, newContent] = text(now[i], newNoteKey)
+      if (title !== newTitle || content !== newContent) throw new Error(COPY_UNVERIFIED)
+    }
+  } catch {
+    throw new Error(COPY_UNVERIFIED)
+  }
+}
+
+// Opens the new file the way unlocking will, before it replaces the vault.
+function verifyBuiltContainer(
+  bytes: Buffer,
+  passwordDerived: Uint8Array,
+  masterKey: Uint8Array,
+  keyFileContents: Uint8Array | undefined
+): void {
+  const container = readContainer(bytes)
+  const paramsKey = kdf(passwordDerived, 'params')
+  const params = openParams(container, paramsKey)
+  memzero(paramsKey)
+  const macKey = kdf(masterKey, 'file-mac')
+  const trailerValid = verifyTrailer(bytes, macKey)
+  memzero(macKey)
+
+  let derived: Uint8Array | null = null
+  try {
+    derived = params
+      ? deriveMasterKey(passwordDerived, container.fileId, params.factorTypes, keyFileContents)
+      : null
+    if (!trailerValid || !derived || !timingSafeEqual(derived, masterKey)) {
+      throw new Error(COPY_UNVERIFIED)
+    }
+  } finally {
+    if (derived) memzero(derived)
+  }
 }
 
 // Re-encrypts every note under newKey inside the caller's open transaction.
