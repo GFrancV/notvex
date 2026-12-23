@@ -18,7 +18,7 @@ import {
   closeVault,
   getDb,
   getKdfLevelFromOpenVault,
-  getMasterKey,
+  getNoteKey,
   openVault
 } from '@main/vault/engine'
 
@@ -48,8 +48,8 @@ describe('vault generator options', () => {
 
     expect(vaultPath).toBe(join(baseDir, '.vaults', 'minimal.nvx'))
     await openVault(vaultPath, DEMO_PASSWORD)
-    const live = await listNotes(getDb(), getMasterKey())
-    const trashed = await listNotes(getDb(), getMasterKey(), { trashed: true })
+    const live = await listNotes(getDb(), getNoteKey())
+    const trashed = await listNotes(getDb(), getNoteKey(), { trashed: true })
     expect(live).toHaveLength(2)
     expect(live.filter((note) => note.isPinned)).toHaveLength(1)
     expect(trashed).toHaveLength(1)
@@ -85,7 +85,7 @@ describe('vault generator options', () => {
     const { vaultPath, real } = await generateFromArgs(['--preset', 'minimal', '--real'], baseDir)
 
     expect(real).toBe(true)
-    expect(readContainer(readFileSync(vaultPath)).devBuild).toBe(false)
+    expect(readContainer(readFileSync(vaultPath)).buildKind).toBe('release')
   }, 90_000)
 
   it('refuses an existing target without --force and leaves it untouched', async () => {

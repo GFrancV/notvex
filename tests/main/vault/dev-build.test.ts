@@ -34,7 +34,7 @@ describe('devBuild propagation (issue #34)', () => {
 
     await createVault(vaultPath, 'correct horse battery staple')
 
-    expect(readContainer(readFileSync(vaultPath)).devBuild).toBe(false)
+    expect(readContainer(readFileSync(vaultPath)).buildKind).toBe('release')
   }, 90_000)
 
   it('createVault(devBuild: true) writes the flag, and a later rewrite (changePassword) preserves it', async () => {
@@ -43,11 +43,11 @@ describe('devBuild propagation (issue #34)', () => {
     const originalPassword = 'correct horse battery staple'
 
     await createVault(vaultPath, originalPassword, true)
-    expect(readContainer(readFileSync(vaultPath)).devBuild).toBe(true)
+    expect(readContainer(readFileSync(vaultPath)).buildKind).toBe('development')
 
     await changePassword(originalPassword, 'a different correct horse battery staple')
 
-    expect(readContainer(readFileSync(vaultPath)).devBuild).toBe(true)
+    expect(readContainer(readFileSync(vaultPath)).buildKind).toBe('development')
   }, 120_000)
 
   // rotateVaultCredentials/configureKeyFile/removeKeyFile each have their own writeContainer()
@@ -60,7 +60,7 @@ describe('devBuild propagation (issue #34)', () => {
     await createVault(vaultPath, 'correct horse battery staple', true)
     await rotateVaultCredentials('a different correct horse battery staple')
 
-    expect(readContainer(readFileSync(vaultPath)).devBuild).toBe(true)
+    expect(readContainer(readFileSync(vaultPath)).buildKind).toBe('development')
   }, 120_000)
 
   it('configureKeyFile() preserves an existing devBuild: true flag', async () => {
@@ -71,7 +71,7 @@ describe('devBuild propagation (issue #34)', () => {
     await createVault(vaultPath, password, true)
     await configureKeyFile(password, randomBytes(32))
 
-    expect(readContainer(readFileSync(vaultPath)).devBuild).toBe(true)
+    expect(readContainer(readFileSync(vaultPath)).buildKind).toBe('development')
   }, 120_000)
 
   it('removeKeyFile() preserves an existing devBuild: true flag', async () => {
@@ -84,6 +84,6 @@ describe('devBuild propagation (issue #34)', () => {
     await configureKeyFile(password, keyFileContents)
     await removeKeyFile(password, keyFileContents)
 
-    expect(readContainer(readFileSync(vaultPath)).devBuild).toBe(true)
+    expect(readContainer(readFileSync(vaultPath)).buildKind).toBe('development')
   }, 150_000)
 })

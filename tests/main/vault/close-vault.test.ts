@@ -5,21 +5,21 @@ import { join } from 'path'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { createNote, getNote, listNotes, updateNote } from '@main/vault/db/queries'
-import { getArgon2Params } from '@main/vault/crypto'
+import { writeContainer } from '@main/vault/container'
 import {
   closeVault,
   createVault,
   getDb,
-  getMasterKey,
+  getNoteKey,
   isVaultOpen,
   openVault,
   withVaultLock
 } from '@main/vault/engine'
 
-// Pass-through spy so the Argon2 params can be stubbed.
-vi.mock('@main/vault/crypto', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@main/vault/crypto')>()
-  return { ...actual, getArgon2Params: vi.fn(actual.getArgon2Params) }
+// Pass-through spy so a pack can be made to fail.
+vi.mock('@main/vault/container', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@main/vault/container')>()
+  return { ...actual, writeContainer: vi.fn(actual.writeContainer) }
 })
 
 // The editor's autosave ends with a queued notes:list resolving with an array; forwarded to
@@ -47,14 +47,14 @@ describe('closeVault() packs regardless of the previous queued operation (issue 
 
   it('keeps an edit when the operation before the close resolved with a value (notes:list)', async () => {
     await openVault(vaultPath, PASSWORD)
-    const note = await createNote(getDb(), { title: 'Draft', content: 'before' }, getMasterKey())
-    await updateNote(getDb(), note.id, { content: 'after' }, getMasterKey())
+    const note = await createNote(getDb(), { title: 'Draft', content: 'before' }, getNoteKey())
+    await updateNote(getDb(), note.id, { content: 'after' }, getNoteKey())
 
-    void withVaultLock(() => listNotes(getDb(), getMasterKey()))
+    void withVaultLock(() => listNotes(getDb(), getNoteKey()))
     await closeVault()
 
     await openVault(vaultPath, PASSWORD)
-    expect((await getNote(getDb(), note.id, getMasterKey()))?.content).toBe('after')
+    expect((await getNote(getDb(), note.id, getNoteKey()))?.content).toBe('after')
   }, 60_000)
 
   // Characterization: a rejected predecessor reaches fn as undefined
@@ -62,14 +62,14 @@ describe('closeVault() packs regardless of the previous queued operation (issue 
   // the rejection path.
   it('keeps an edit when the operation before the close rejected', async () => {
     await openVault(vaultPath, PASSWORD)
-    const note = await createNote(getDb(), { title: 'Draft', content: 'before' }, getMasterKey())
-    await updateNote(getDb(), note.id, { content: 'after' }, getMasterKey())
+    const note = await createNote(getDb(), { title: 'Draft', content: 'before' }, getNoteKey())
+    await updateNote(getDb(), note.id, { content: 'after' }, getNoteKey())
 
     withVaultLock(() => Promise.reject(new Error('boom'))).catch(() => undefined)
     await closeVault()
 
     await openVault(vaultPath, PASSWORD)
-    expect((await getNote(getDb(), note.id, getMasterKey()))?.content).toBe('after')
+    expect((await getNote(getDb(), note.id, getNoteKey()))?.content).toBe('after')
   }, 60_000)
 
   it('reports a successful close as packFailed: false', async () => {
@@ -100,10 +100,10 @@ describe('closeVault() packs regardless of the previous queued operation (issue 
 
   it('leaves the last packed .nvx intact and reopenable after a failed pack', async () => {
     await openVault(vaultPath, PASSWORD)
-    const note = await createNote(getDb(), { title: 'Draft', content: 'packed' }, getMasterKey())
+    const note = await createNote(getDb(), { title: 'Draft', content: 'packed' }, getNoteKey())
     await closeVault()
     await openVault(vaultPath, PASSWORD)
-    await updateNote(getDb(), note.id, { content: 'lost' }, getMasterKey())
+    await updateNote(getDb(), note.id, { content: 'lost' }, getNoteKey())
     const blocker = vaultPath + '.tmp'
     mkdirSync(blocker)
     const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
@@ -117,7 +117,7 @@ describe('closeVault() packs regardless of the previous queued operation (issue 
 
     // Reopening also proves the lock was released on the failure path
     await openVault(vaultPath, PASSWORD)
-    expect((await getNote(getDb(), note.id, getMasterKey()))?.content).toBe('packed')
+    expect((await getNote(getDb(), note.id, getNoteKey()))?.content).toBe('packed')
   }, 60_000)
 
   // The catch block is the only thing between a failed pack and the key wipe
@@ -125,7 +125,7 @@ describe('closeVault() packs regardless of the previous queued operation (issue 
   it('still closes, wipes and unlocks when the pack rejects with something that is not an Error', async () => {
     await openVault(vaultPath, PASSWORD)
     const notAnError: unknown = null
-    vi.mocked(getArgon2Params).mockImplementationOnce(() => {
+    vi.mocked(writeContainer).mockImplementationOnce(() => {
       throw notAnError
     })
     const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)

@@ -195,6 +195,9 @@ function mapOpenVaultError(e: unknown): IpcResult<never> {
     if (e.message === 'NOT_NOTVEX_FILE') {
       return fail('The selected file is not a Notvex vault.')
     }
+    if (e.message === 'FILE_DAMAGED') {
+      return fail("Couldn't open the vault: the file is damaged")
+    }
     if (e.message === 'SCHEMA_VERSION_TOO_NEW') {
       return fail(
         'This vault was created or modified by a newer version of Notvex. Please update the app to open it.'

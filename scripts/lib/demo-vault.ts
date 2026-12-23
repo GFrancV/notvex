@@ -11,7 +11,7 @@ import {
   updateNote
 } from '@main/vault/db/queries'
 import { isValidNotvexFile } from '@main/vault/container'
-import { closeVault, createVault, getDb, getMasterKey } from '@main/vault/engine'
+import { closeVault, createVault, getDb, getNoteKey } from '@main/vault/engine'
 import { KDF_LEVELS } from '@shared/kdf-levels'
 import { PASSWORD_MIN_LENGTH } from '@shared/types'
 
@@ -149,7 +149,7 @@ export async function generateVault(
 
 async function fillVault(data: NonNullable<VaultOptions['data']>): Promise<void> {
   const db = getDb()
-  const masterKey = getMasterKey()
+  const masterKey = getNoteKey()
   const now = Date.now()
   const daysAgo = (days: number): number => now - days * DAY_MS
 

@@ -29,7 +29,7 @@ vi.mock('@main/vault/container', () => ({}))
 vi.mock('@main/vault/crypto', () => ({ KEY_FILE_MAX_BYTES: 0 }))
 vi.mock('@main/vault/engine', () => ({
   getDb: vi.fn(() => ({ db: true })),
-  getMasterKey: vi.fn(() => new Uint8Array([1])),
+  getNoteKey: vi.fn(() => new Uint8Array([1])),
   isVaultOpen: vi.fn(() => true),
   withVaultLock: vi.fn(<T>(fn: () => Promise<T>) => fn())
 }))

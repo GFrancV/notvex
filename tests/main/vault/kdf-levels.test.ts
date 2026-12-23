@@ -84,7 +84,7 @@ describe('kdf levels', () => {
     await createVault(vaultPath, PASSWORD)
 
     // 4 is the 256 MiB / 3 passes tier id from the level table.
-    expect(readContainer(readFileSync(vaultPath)).kdfInput.kdfTier).toBe(4)
+    expect(readContainer(readFileSync(vaultPath)).kdfTier).toBe(4)
   }, 60_000)
 
   it('createVault with a chosen level writes that level to the header', async () => {
@@ -94,7 +94,7 @@ describe('kdf levels', () => {
     await createVault(vaultPath, PASSWORD, false, 7)
 
     // 7 is the 64 MiB / 3 passes tier id: differs from the default, so it can't pass by accident.
-    expect(readContainer(readFileSync(vaultPath)).kdfInput.kdfTier).toBe(7)
+    expect(readContainer(readFileSync(vaultPath)).kdfTier).toBe(7)
   }, 60_000)
 
   it("createVault says the computer lacks the memory when the level can't run", async () => {
@@ -118,7 +118,7 @@ describe('kdf levels', () => {
     // 5 is the 128 MiB / 3 passes tier id: differs from the 64 MiB the vault started at.
     await changePassword(PASSWORD, PASSWORD, undefined, 5)
 
-    expect(readContainer(readFileSync(vaultPath)).kdfInput.kdfTier).toBe(5)
+    expect(readContainer(readFileSync(vaultPath)).kdfTier).toBe(5)
     await closeVault()
     await expect(openVault(vaultPath, PASSWORD)).resolves.not.toBeNull()
   }, 90_000)
@@ -145,7 +145,7 @@ describe('kdf levels', () => {
 
     await changePassword(shortPassword, shortPassword, undefined, 5)
 
-    expect(readContainer(readFileSync(vaultPath)).kdfInput.kdfTier).toBe(5)
+    expect(readContainer(readFileSync(vaultPath)).kdfTier).toBe(5)
     await closeVault()
     await expect(openVault(vaultPath, shortPassword)).resolves.not.toBeNull()
   }, 90_000)

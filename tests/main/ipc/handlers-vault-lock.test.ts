@@ -55,12 +55,12 @@ describe('notes/tags IPC handlers wrapped in withVaultLock', () => {
         const lockIdx = block.indexOf('withVaultLock(')
         expect(lockIdx, `'${channel}' handler must call withVaultLock(...)`).toBeGreaterThan(-1)
 
-        // Every getDb()/getMasterKey() must come after withVaultLock(, i.e. inside its closure,
+        // Every getDb()/getNoteKey() must come after withVaultLock(, i.e. inside its closure,
         // not merely somewhere in the block.
-        for (const match of block.matchAll(/\b(?:getDb|getMasterKey)\(/g)) {
+        for (const match of block.matchAll(/\b(?:getDb|getNoteKey)\(/g)) {
           expect(
             match.index,
-            `'${channel}' handler must read getDb()/getMasterKey() inside withVaultLock()`
+            `'${channel}' handler must read getDb()/getNoteKey() inside withVaultLock()`
           ).toBeGreaterThan(lockIdx)
         }
       }
