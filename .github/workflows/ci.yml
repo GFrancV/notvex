@@ -53,6 +53,11 @@ jobs:
         if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         run: pnpm commitlint --from ${{ github.event.pull_request.base.sha }} --to ${{ github.event.pull_request.head.sha }}
 
+      # Warnings only: a reviewer sees each new exception, and decides
+      - name: Lint exceptions
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        run: pnpm tsx scripts/report-exceptions.ts ${{ github.event.pull_request.base.sha }} ${{ github.event.pull_request.head.sha }}
+
   test:
     # @journeyapps/sqlcipher's binding needs libssl1.1
     runs-on: ubuntu-22.04
