@@ -32,9 +32,9 @@ Prerequisites and install steps are in the README's [Development](./README.md#de
 pnpm check
 ```
 
-It runs typecheck, lint, format, the IPC boundary check and the tests. CI runs the same checks on every pull request. Commit messages are not part of it: they are checked on each commit and on the pull request. Coverage is not part of it because CI does not gate on it; run `pnpm test:coverage` to compare against the floor in [Tests](#tests).
+It runs typecheck, lint, format, the IPC boundary check and the tests with coverage. CI runs the same checks on every pull request. Commit messages are not part of it: they are checked on each commit and on the pull request.
 
-`check` takes about 3 minutes, most of it typecheck (three `tsc` runs without incremental builds). While you work, `pnpm check:fast` or `pnpm lint` and `pnpm depcruise` are enough.
+`check` takes several minutes, mostly typecheck (three `tsc` runs without incremental builds) and the tests with coverage. While you work, `pnpm check:fast` or `pnpm lint` and `pnpm depcruise` are enough.
 
 `pnpm test:vault` and `pnpm test:main` derive keys with Argon2id and use a lot of memory. On a machine with little RAM, run the other areas (`pnpm test:renderer`, `pnpm test:db`, …) while you work.
 
@@ -48,13 +48,9 @@ It runs typecheck, lint, format, the IPC boundary check and the tests. CI runs t
 
 ### Coverage
 
-Measured with `pnpm test:coverage`, not gated in CI. It must not fall below this floor; update the table when it rises.
+`pnpm check` and CI fail when total coverage falls below the floor set in `coverage.thresholds` in [`vitest.config.ts`](./vitest.config.ts). CI runs the tests in shards and applies the floor to the merged result. Raise it by hand when coverage rises.
 
-| Statements         | Branches           | Functions         | Lines              |
-| ------------------ | ------------------ | ----------------- | ------------------ |
-| 55.99% (2387/4263) | 48.63% (1019/2095) | 48.87% (521/1066) | 57.38% (2183/3804) |
-
-A drop is fine only when the code shrank under the same tests: record the before/after counts in the commit. Don't invent a target.
+A drop is fine only when the code shrank under the same tests: lower the floor in its own commit and record the before/after counts there. Don't invent a target.
 
 ## Commits
 

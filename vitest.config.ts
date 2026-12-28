@@ -20,7 +20,12 @@ export default defineConfig({
       provider: 'v8',
       reporter: ['text', 'json-summary'],
       include: ['src/**/*.{ts,tsx}'],
-      exclude: ['src/renderer/src/components/ui/**']
+      exclude: ['src/renderer/src/components/ui/**'],
+      // Lower only when code shrank under the same tests, in its own commit with both counts.
+      // A shard sees only part of the coverage; CI applies the floor when it merges them.
+      thresholds: process.argv.some((arg) => arg.startsWith('--shard'))
+        ? undefined
+        : { statements: 82, branches: 80, functions: 78, lines: 84 }
     }
   }
 })

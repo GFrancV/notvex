@@ -28,8 +28,7 @@ pnpm test:<area>    # One folder under tests/: main, vault, db, ipc, app, preloa
 pnpm test:coverage  # Vitest with coverage
 pnpm doctor         # react-doctor scan (doctor:staged for staged files only)
 pnpm check:fast     # typecheck + lint — edit loop
-pnpm check          # validate + depcruise + test — run before calling work done
-pnpm check:full     # check + coverage — review
+pnpm check          # validate + depcruise + tests with coverage — run before calling work done
 ```
 
 `pnpm check` is the before-done gate. Test rules and the coverage floor are in [`CONTRIBUTING.md` § Tests](./CONTRIBUTING.md#tests).

@@ -60,8 +60,7 @@
     "validate": "pnpm typecheck && pnpm lint && pnpm format:check",
     "check:fast": "pnpm typecheck && pnpm lint",
     "lint:commits": "commitlint --from origin/main --to HEAD",
-    "check": "pnpm validate && pnpm depcruise && pnpm test",
-    "check:full": "pnpm check && pnpm test:coverage",
+    "check": "pnpm validate && pnpm depcruise && pnpm test:coverage",
     "prepare": "husky"
   },
   "dependencies": {
