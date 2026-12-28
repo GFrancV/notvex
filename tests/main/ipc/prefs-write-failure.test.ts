@@ -57,8 +57,8 @@ vi.mock('@main/vault/engine', () => ({
   createVault: vi.fn(async () => ({ mnemonic: 'created words' })),
   openVault: vi.fn(async () => ({ maj: 1, min: 0 })),
   openVaultWithRecovery: vi.fn(async () => ({ maj: 1, min: 0 })),
-  configureKeyFile: vi.fn(async () => ({ mnemonic: 'rotated words' })),
-  removeKeyFile: vi.fn(async () => ({ mnemonic: 'rotated words' }))
+  configureKeyFile: vi.fn(async () => undefined),
+  removeKeyFile: vi.fn(async () => undefined)
 }))
 
 vi.mock('@main/vault/db/queries', () => ({}))
@@ -129,9 +129,8 @@ describe('a failed prefs write after a successful vault change', () => {
     }
   })
 
-  // The vault was re-encrypted with a new recovery mnemonic the user must still be shown
   it.each(['vault:configure-key-file', 'vault:remove-key-file'])(
-    '%s still returns the new mnemonic',
+    '%s still succeeds',
     async (channel) => {
       vi.mocked(isVaultOpen).mockReturnValue(true)
       vi.mocked(recordVaultUsed).mockImplementationOnce(() => {
@@ -144,7 +143,7 @@ describe('a failed prefs write after a successful vault change', () => {
       try {
         await expect(invoke(channel, 'pw', new Uint8Array([1]))).resolves.toEqual({
           success: true,
-          data: { mnemonic: 'rotated words' }
+          data: null
         })
 
         expect(recordVaultUsed).toHaveBeenCalledExactlyOnceWith('/v.nvx')

@@ -286,8 +286,8 @@ export function cleanupOrphanedTempDbs(): void {
   const tmpDir = os.tmpdir()
   const ONE_HOUR_MS = 60 * 60 * 1000
   const now = Date.now()
-  // Pattern matches exactly what makeTempDbPath() produces: notvex_<16 hex>.db
-  const notvexTempPattern = /^notvex_[a-f0-9]{16}\.db(-wal|-shm)?$/
+  // What makeTempDbPath() produces, notvex_<16 hex>.db, and the files SQLite keeps beside it.
+  const notvexTempPattern = /^notvex_[a-f0-9]{16}\.db(-wal|-shm|-journal)?$/
   try {
     const files = readdirSync(tmpDir)
     for (const file of files) {

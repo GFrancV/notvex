@@ -43,9 +43,8 @@ describe('withVaultLock (issue #16 follow-up: concurrency hardening)', () => {
     expect(order).toEqual(['first', 'second'])
   })
 
-  // closeVault() hands doCloseVault(skipPack = false) to the queue by
-  // reference, so a forwarded predecessor value would land in skipPack and
-  // skip the pack on close.
+  // closeVault() hands doCloseVault to the queue by reference, so it must
+  // never receive a predecessor's value as an argument.
   it('calls fn with no arguments after a predecessor that resolves with a value', async () => {
     void withVaultLock(async () => ['truthy'])
     const fn = vi.fn(async () => undefined)

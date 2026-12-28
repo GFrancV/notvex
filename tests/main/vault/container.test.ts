@@ -1,10 +1,14 @@
 import { randomBytes } from 'crypto'
+import { existsSync, utimesSync, writeFileSync } from 'fs'
+import { tmpdir } from 'os'
+import { join } from 'path'
 
 import { beforeAll, describe, expect, it } from 'vitest'
 
 import { initSodium } from '@main/vault/crypto'
 import {
   type BuildKind,
+  cleanupOrphanedTempDbs,
   openParams,
   readContainer,
   sealParams,
@@ -146,4 +150,21 @@ describe('vault container v2', () => {
 
     expect(params).toBeNull()
   })
+})
+
+describe('cleanupOrphanedTempDbs', () => {
+  // A crash mid-rotation can leave any of the files SQLite keeps beside a database.
+  it.each(['', '-wal', '-shm', '-journal'])(
+    'removes an abandoned session database file ending in "%s"',
+    (suffix) => {
+      const path = join(tmpdir(), `notvex_${randomBytes(8).toString('hex')}.db${suffix}`)
+      writeFileSync(path, 'encrypted pages')
+      const twoHoursAgo = new Date(Date.now() - 2 * 60 * 60 * 1000)
+      utimesSync(path, twoHoursAgo, twoHoursAgo)
+
+      cleanupOrphanedTempDbs()
+
+      expect(existsSync(path)).toBe(false)
+    }
+  )
 })

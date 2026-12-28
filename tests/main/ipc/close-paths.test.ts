@@ -12,7 +12,7 @@ import { promoteVaultToTop } from '@main/prefs/prefs'
 import { closeVault, createVault, isVaultOpen, openVault } from '@main/vault/engine'
 
 // Drives each close path through the real IPC handlers and vault module: an edit followed by
-// the autosave's notes:list must still be packed, never reach doCloseVault() as skipPack.
+// the autosave's notes:list must still be packed.
 // Only Electron and the surrounding main-process modules are stubbed.
 
 type Handler = (event: unknown, ...args: unknown[]) => unknown

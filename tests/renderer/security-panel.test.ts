@@ -28,13 +28,12 @@ const notvex = vi.hoisted(() => ({
 }))
 
 vi.mock('@/lib/ipc', () => ({ notvex }))
-vi.mock('sonner', () => ({ toast: { error: vi.fn() } }))
+vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
 
 const { toast } = await import('sonner')
 const { SecurityPanel } = await import('@/components/settings/SecurityPanel')
 const { usePrefsStore } = await import('@/store/prefs.store')
 
-const MNEMONIC = 'one two three four five six seven eight nine ten eleven twelve'
 const KEY = new Uint8Array([1, 2, 3])
 const onLockChange = vi.fn()
 
@@ -55,15 +54,13 @@ async function confirmWithPassword(submit: string): Promise<void> {
     target: { value: 'my password 123' }
   })
   await click(submit)
-  fireEvent.click(screen.getByLabelText('Recovery key saved somewhere safe'))
-  await click('Done')
 }
 
 beforeEach(() => {
   ipc.getHasKeyFile.mockResolvedValue({ success: true, data: false })
   ipc.getKdfLevel.mockResolvedValue({ success: true, data: { id: 4, memoryMiB: 256, passes: 3 } })
-  ipc.configureKeyFile.mockResolvedValue({ success: true, data: { mnemonic: MNEMONIC } })
-  ipc.removeKeyFile.mockResolvedValue({ success: true, data: { mnemonic: MNEMONIC } })
+  ipc.configureKeyFile.mockResolvedValue({ success: true, data: null })
+  ipc.removeKeyFile.mockResolvedValue({ success: true, data: null })
   prefsIpc.set.mockResolvedValue({ success: true, data: null })
 })
 
@@ -144,7 +141,7 @@ describe('SecurityPanel: the encryption section', () => {
   })
 
   it('asks for the password with a warning before changing the level, and sends the chosen level', async () => {
-    ipc.changeKdfLevel.mockResolvedValue({ success: true, data: { mnemonic: MNEMONIC } })
+    ipc.changeKdfLevel.mockResolvedValue({ success: true, data: null })
     await renderPanel()
     await click('Change…')
     await act(async () => {
@@ -164,8 +161,8 @@ describe('SecurityPanel: the encryption section', () => {
     expect(ipc.changeKdfLevel).toHaveBeenCalledExactlyOnceWith(5, 'my password 123', undefined)
   })
 
-  it('locks the dialog, shows the new recovery key with a note on older copies, and shows the new level after confirming it', async () => {
-    ipc.changeKdfLevel.mockResolvedValue({ success: true, data: { mnemonic: MNEMONIC } })
+  it('locks the dialog while it re-encrypts, then goes back to Security without a words step, says the change took and shows the new level', async () => {
+    ipc.changeKdfLevel.mockResolvedValue({ success: true, data: null })
     ipc.getKdfLevel
       .mockResolvedValueOnce({ success: true, data: { id: 4, memoryMiB: 256, passes: 3 } })
       .mockResolvedValue({ success: true, data: { id: 5, memoryMiB: 128, passes: 3 } })
@@ -181,14 +178,10 @@ describe('SecurityPanel: the encryption section', () => {
 
     await click('Change level')
 
-    expect(onLockChange).toHaveBeenCalledWith(true)
-    expect(screen.getByText(/twelve/)).toBeTruthy()
-    expect(screen.getByText(/older copy/i)).toBeTruthy()
-    fireEvent.click(screen.getByLabelText('Recovery key saved somewhere safe'))
-    await click('Done')
-
-    expect(ipc.confirmRecoverySaved).toHaveBeenCalledOnce()
-    expect(onLockChange).toHaveBeenLastCalledWith(false)
+    expect(onLockChange.mock.calls).toEqual([[true], [false]])
+    expect(screen.queryByRole('heading', { name: 'Save your new recovery key' })).toBeNull()
+    expect(ipc.confirmRecoverySaved).not.toHaveBeenCalled()
+    expect(toast.success).toHaveBeenCalledExactlyOnceWith('Key derivation changed')
     expect(screen.getByText('128 MiB')).toBeTruthy()
   })
 
@@ -218,7 +211,7 @@ describe('SecurityPanel: the encryption section', () => {
   describe('on a vault with a key file', () => {
     async function reachConfirmWithPassword(): Promise<void> {
       ipc.getHasKeyFile.mockResolvedValue({ success: true, data: true })
-      ipc.changeKdfLevel.mockResolvedValue({ success: true, data: { mnemonic: MNEMONIC } })
+      ipc.changeKdfLevel.mockResolvedValue({ success: true, data: null })
       await renderPanel()
       await click('Change…')
       await act(async () => {
@@ -278,7 +271,7 @@ describe('SecurityPanel: the recovery key row', () => {
     expect(screen.getByRole('heading', { name: 'Generate new recovery key' })).toBeTruthy()
     expect(
       screen.getByText(
-        'If your password may have been seen too, use Change password instead. It also generates a new recovery key.'
+        "If your password may have been seen too, change it as well: a new recovery key doesn't change your password."
       )
     ).toBeTruthy()
     expect(screen.getByLabelText('Current password')).toBeTruthy()

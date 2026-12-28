@@ -119,7 +119,10 @@ describe('createVault() failing after the key derivation', () => {
       throw new Error('simulated unlock failure')
     })
 
-    await expect(createVault(vaultPath, PASSWORD)).rejects.toMatchObject({ syscall: 'rename' })
+    await expect(createVault(vaultPath, PASSWORD)).rejects.toMatchObject({
+      message: "Couldn't save the vault: another program may be using the file",
+      cause: { syscall: 'rename' }
+    })
     expect(freeSecure).toHaveBeenCalled()
 
     rmSync(vaultPath, { recursive: true })
@@ -131,7 +134,10 @@ describe('createVault() failing after the key derivation', () => {
     occupyWithFolder(vaultPath)
 
     // Failing in the rename proves the .tmp was written first
-    await expect(createVault(vaultPath, PASSWORD)).rejects.toMatchObject({ syscall: 'rename' })
+    await expect(createVault(vaultPath, PASSWORD)).rejects.toMatchObject({
+      message: "Couldn't save the vault: another program may be using the file",
+      cause: { syscall: 'rename' }
+    })
     expect(existsSync(join(vaultPath, 'keep.txt'))).toBe(true)
 
     // The folder is the test's own; removing it lets the shared check run on the rest

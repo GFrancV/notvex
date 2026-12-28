@@ -1,12 +1,12 @@
 import { type ReactNode, useEffect, useState } from 'react'
 
 import { AlertTriangleIcon } from 'lucide-react'
+import { toast } from 'sonner'
 
 import { FieldErrorSlot } from '@/components/FieldErrorSlot'
 import { KdfLevelPicker } from '@/components/KdfLevelChooser'
 import { KeyFileInput } from '@/components/KeyFileInput'
 import { PasswordInput } from '@/components/PasswordInput'
-import { KEY_REPLACED, RecoveryKeyStep } from '@/components/RecoveryKeyStep'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -20,21 +20,19 @@ import { SubpageHeader } from './SettingRow'
 interface ChangeKdfLevelPanelProps {
   current: KdfLevel
   onBack: () => void
-  /** True while leaving would discard the new recovery key; see SettingsDialog. */
+  /** True while the vault re-encrypts; see SettingsDialog. */
   onLockChange: (locked: boolean) => void
 }
 
-type Step = 'choose' | 'confirm' | 'mnemonic'
+type Step = 'choose' | 'confirm'
 
-// Mounted only while the subpage is open, so leaving it discards the choice, the password and
-// the mnemonic.
+// Mounted only while the subpage is open, so leaving it discards the choice and the password.
 export function ChangeKdfLevelPanel({
   current,
   onBack,
   onLockChange
 }: ChangeKdfLevelPanelProps): ReactNode {
   const [step, setStep] = useState<Step>('choose')
-  const [mnemonic, setMnemonic] = useState('')
   const [levelId, setLevelId] = useState(current.id)
   const [password, setPassword] = useState('')
   const [hasKeyFile, setHasKeyFile] = useState(false)
@@ -55,16 +53,6 @@ export function ChangeKdfLevelPanel({
 
   const target = KDF_LEVELS.find((l) => l.id === levelId)
 
-  // Main has already re-keyed the vault by the time the mnemonic arrives, so it must be seen.
-  const locked = loading || step === 'mnemonic'
-
-  const finish = (): void => {
-    // A failed confirm keeps the vault flagged in main, so the next unlock warns instead.
-    void notvex.vault.confirmRecoverySaved().catch(() => undefined)
-    onLockChange(false)
-    onBack()
-  }
-
   const handleSubmit = async (): Promise<void> => {
     setError('')
     if (!target || !fields.submit()) return
@@ -75,13 +63,14 @@ export function ChangeKdfLevelPanel({
       .changeKdfLevel(target.id, password, keyFileContents ?? undefined)
       .catch(() => ({ success: false as const, error: "Couldn't change the level. Try again." }))
     setLoading(false)
+    onLockChange(false)
     if (!res.success) {
-      onLockChange(false)
       setError(res.error)
       return
     }
-    setMnemonic(res.data.mnemonic)
-    setStep('mnemonic')
+    // See KeyFilePanel for why a toast, though the level row shows the result.
+    toast.success('Key derivation changed')
+    onBack()
   }
 
   return (
@@ -90,13 +79,13 @@ export function ChangeKdfLevelPanel({
         parent="Security"
         title="Key derivation"
         onBack={onBack}
-        backDisabled={locked}
+        backDisabled={loading}
       />
 
       {step === 'choose' && (
         <div className="mt-2 space-y-4">
           <p className="text-muted-foreground text-xs">
-            Changing the level also issues a new recovery key, and the current one stops working.
+            Your password and recovery key stay the same.
           </p>
           <KdfLevelPicker value={levelId} onChange={setLevelId} current={current} />
           <div className="flex justify-end gap-2 pt-1">
@@ -145,8 +134,7 @@ export function ChangeKdfLevelPanel({
           <Alert variant="warning">
             <AlertTriangleIcon />
             <AlertDescription>
-              Notes are re-encrypted and a new recovery key replaces the current one. Keep Notvex
-              open until it finishes.
+              Notes are re-encrypted. Keep Notvex open until it finishes.
             </AlertDescription>
           </Alert>
 
@@ -161,19 +149,6 @@ export function ChangeKdfLevelPanel({
               {loading ? 'Re-encrypting vault…' : 'Change level'}
             </Button>
           </div>
-        </div>
-      )}
-
-      {step === 'mnemonic' && (
-        <div className="mt-2 space-y-4">
-          <h3 className="font-semibold">Save your new recovery key</h3>
-          <RecoveryKeyStep
-            mnemonic={mnemonic}
-            context={KEY_REPLACED}
-            note="Delete any older copy of the recovery key, such as a printout or a file."
-            confirmLabel="Done"
-            onConfirm={finish}
-          />
         </div>
       )}
     </div>

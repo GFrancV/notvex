@@ -40,10 +40,10 @@ describe('recovery words on a vault with a key file', () => {
     return join(dir, 'v.nvx')
   }
 
-  it('recovery words issued when a key file is set open the vault without the key file', async () => {
+  it('the words open the vault without the key file once one is set', async () => {
     const vaultPath = newVaultPath()
-    await createVault(vaultPath, PASSWORD, false, LIGHT_TIER)
-    const { mnemonic } = await configureKeyFile(PASSWORD, randomBytes(32))
+    const { mnemonic } = await createVault(vaultPath, PASSWORD, false, LIGHT_TIER)
+    await configureKeyFile(PASSWORD, randomBytes(32))
     await closeVault()
 
     const opened = await openVaultWithRecovery(vaultPath, mnemonic)
@@ -51,12 +51,12 @@ describe('recovery words on a vault with a key file', () => {
     expect(opened).not.toBeNull()
   }, 60_000)
 
-  it('recovery words issued by a password change on a key-file vault open it without the key file', async () => {
+  it('after a password change on a key-file vault, the words open it without the key file', async () => {
     const vaultPath = newVaultPath()
-    await createVault(vaultPath, PASSWORD, false, LIGHT_TIER)
+    const { mnemonic } = await createVault(vaultPath, PASSWORD, false, LIGHT_TIER)
     const keyFile = randomBytes(32)
     await configureKeyFile(PASSWORD, keyFile)
-    const { mnemonic } = await changePassword(PASSWORD, NEW_PASSWORD, keyFile)
+    await changePassword(PASSWORD, NEW_PASSWORD, keyFile)
     await closeVault()
 
     const opened = await openVaultWithRecovery(vaultPath, mnemonic)
@@ -66,8 +66,8 @@ describe('recovery words on a vault with a key file', () => {
 
   it('after recovering without the key file, the new password alone unlocks the vault and its new words open it', async () => {
     const vaultPath = newVaultPath()
-    await createVault(vaultPath, PASSWORD, false, LIGHT_TIER)
-    const { mnemonic } = await configureKeyFile(PASSWORD, randomBytes(32))
+    const { mnemonic } = await createVault(vaultPath, PASSWORD, false, LIGHT_TIER)
+    await configureKeyFile(PASSWORD, randomBytes(32))
     await closeVault()
     await openVaultWithRecovery(vaultPath, mnemonic)
 
