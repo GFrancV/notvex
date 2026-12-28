@@ -38,10 +38,18 @@ It runs typecheck, lint, format, the IPC boundary check and the tests with cover
 
 `pnpm test:vault` and `pnpm test:main` derive keys with Argon2id and use a lot of memory. On a machine with little RAM, run the other areas (`pnpm test:renderer`, `pnpm test:db`, …) while you work.
 
+## Limits and the record
+
+`pnpm lint` limits function complexity and file length, and rejects reading a whole store. The design rules behind them, and how to justify an exception, are in [CLAUDE.md](./CLAUDE.md#design-rules).
+
+What already broke a limit when it was introduced is recorded in [`eslint-suppressions.json`](./eslint-suppressions.json), as a count per file and rule. Recorded code can still grow, since only the count is checked. After fixing a recorded problem, lint fails until you run `pnpm lint:prune`. Don't add to the record. The one exception is a moved or renamed file: change its path there.
+
+On a pull request, CI marks each new `eslint-disable` and each new entry in the record with a warning for the reviewer.
+
 ## Tests
 
 - Tests live in `tests/`, in the folder that mirrors the code (`tests/main/vault/` tests `src/main/vault/`), never in `src/`: lint, format and typecheck only cover `tests/**`. Split a file by topic once it grows past a few hundred lines; fixtures shared by several files go in a non-`.test.ts` module next to them (`tests/main/vault/helpers.ts`).
-- React tests go in `tests/renderer/` with a `// @vitest-environment jsdom` docblock. They typecheck under `tsconfig.web.json`; `tests/main/**`, `tests/preload/**` and `tests/eslint-rules/**` under `tsconfig.node.json`, which excludes `tests/renderer`.
+- React tests go in `tests/renderer/` with a `// @vitest-environment jsdom` docblock. They typecheck under `tsconfig.web.json`; `tests/main/**`, `tests/preload/**`, `tests/eslint-rules/**`, `tests/depcruise/**` and `tests/scripts/**` under `tsconfig.node.json`, which excludes `tests/renderer`.
 - Import source through the path aliases (`@main/…`, `@/…`) in `import`, `vi.mock` and `typeof import()` alike.
 - `vi.mock` is hoisted only within its own file. A shared harness can hold the mocks (`tests/main/ipc/confirmation-gates/harness.ts`) only when the tests import the mocked code dynamically; with static imports, keep `vi.mock` in each file.
 - A test that depends on effects re-running must pass `reactStrictMode: true` to `render`/`renderHook`. Wrapping the tree in `<StrictMode>` does not re-run effects under Testing Library.
