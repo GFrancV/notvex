@@ -320,4 +320,29 @@ describe('UpdateAvailableDialog content', () => {
       screen.getByRole('button', { name: 'Release notes (opens in your browser)' })
     ).toBeTruthy()
   })
+
+  it('removes iframes and event handlers from the full release notes', () => {
+    openWith({
+      summary: null,
+      releaseNotes:
+        '<p onclick="window.x = 1">Full release prose</p><iframe src="https://example.com"></iframe>'
+    })
+
+    const dialog = screen.getByRole('dialog')
+    expect(screen.getByText('Full release prose')).toBeTruthy()
+    expect(dialog.querySelector('iframe')).toBeNull()
+    expect(dialog.querySelector('[onclick]')).toBeNull()
+  })
+
+  it('links in the full release notes open outside the app window', () => {
+    openWith({
+      summary: null,
+      releaseNotes: '<p>See <a href="https://example.com/docs" target="_self">the docs</a></p>'
+    })
+
+    const link = screen.getByRole('link', { name: 'the docs' })
+    expect(link.getAttribute('href')).toBe('https://example.com/docs')
+    expect(link.getAttribute('target')).toBe('_blank')
+    expect(link.getAttribute('rel')).toBe('noopener noreferrer')
+  })
 })
