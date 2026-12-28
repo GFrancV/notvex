@@ -54,7 +54,7 @@ module.exports = {
     {
       name: 'no-circular',
       comment: 'Circular imports make the IPC/vault boundary harder to reason about.',
-      severity: 'warn',
+      severity: 'error',
       from: {},
       to: { circular: true }
     }
@@ -62,8 +62,8 @@ module.exports = {
   options: {
     doNotFollow: { path: 'node_modules' },
     tsPreCompilationDeps: true,
-    // Without it @main/* and @shared/* stay unresolved, and no rule matches an aliased import.
-    tsConfig: { fileName: 'tsconfig.node.json' },
+    // The root tsconfig lists every alias: a rule can't match an import it can't resolve.
+    tsConfig: { fileName: 'tsconfig.json' },
     enhancedResolveOptions: {
       exportsFields: ['exports'],
       conditionNames: ['import', 'require', 'node', 'default']
