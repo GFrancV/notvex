@@ -9,9 +9,15 @@ import { defineConfig } from 'eslint/config'
 import colorTokens from './eslint-rules/color-tokens.mjs'
 import ellipsis from './eslint-rules/ellipsis.mjs'
 import noHistoryComments from './eslint-rules/no-history-comments.mjs'
+import noWholeStore from './eslint-rules/no-whole-store.mjs'
 
 const local = {
-  rules: { 'color-tokens': colorTokens, ellipsis, 'no-history-comments': noHistoryComments }
+  rules: {
+    'color-tokens': colorTokens,
+    ellipsis,
+    'no-history-comments': noHistoryComments,
+    'no-whole-store': noWholeStore
+  }
 }
 
 export default defineConfig(
@@ -97,6 +103,21 @@ export default defineConfig(
     files: ['src/main/**/*.ts'],
     ignores: ['src/main/log/log.ts'],
     rules: { 'no-console': 'error' }
+  },
+  {
+    // Raising a limit, or adding to eslint-suppressions.json, weakens the check.
+    files: ['src/**/*.{ts,tsx}'],
+    ignores: ['src/renderer/src/components/ui/**'],
+    rules: {
+      complexity: ['error', 15],
+      'max-lines': ['error', { max: 400, skipBlankLines: true, skipComments: true }]
+    }
+  },
+  {
+    files: ['src/renderer/**/*.{ts,tsx}'],
+    ignores: ['src/renderer/src/components/ui/**'],
+    plugins: { local },
+    rules: { 'local/no-whole-store': 'error' }
   },
   eslintConfigPrettier
 )

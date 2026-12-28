@@ -6,3 +6,4 @@ dist/
 pnpm-lock.yaml
 tsconfig.json
 tsconfig.*.json
+eslint-suppressions.json

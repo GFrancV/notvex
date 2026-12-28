@@ -41,6 +41,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json && pnpm typecheck:node && pnpm typecheck:web",
     "lint": "eslint scripts src tests --max-warnings 0 --cache",
     "lint:fix": "eslint scripts src tests --fix",
+    "lint:prune": "eslint scripts src tests --prune-suppressions",
     "format": "prettier --write \"src/**/*.{ts,tsx,css}\" \"tests/**/*.ts\" \"scripts/**/*.ts\" \"*.{ts,mjs,json}\"",
     "format:check": "prettier --check \"src/**/*.{ts,tsx,css}\" \"tests/**/*.ts\" \"scripts/**/*.ts\" \"*.{ts,mjs,json}\"",
     "doctor": "react-doctor",

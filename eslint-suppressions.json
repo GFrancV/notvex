@@ -1,0 +1,163 @@
+{
+  "src/main/vault/db/queries.ts": {
+    "max-lines": {
+      "count": 1
+    }
+  },
+  "src/main/vault/engine.ts": {
+    "max-lines": {
+      "count": 1
+    }
+  },
+  "src/main/vault/ipc.ts": {
+    "max-lines": {
+      "count": 1
+    }
+  },
+  "src/renderer/src/App.tsx": {
+    "local/no-whole-store": {
+      "count": 2
+    }
+  },
+  "src/renderer/src/components/VaultMenu.tsx": {
+    "local/no-whole-store": {
+      "count": 1
+    }
+  },
+  "src/renderer/src/components/VaultSwitcher.tsx": {
+    "local/no-whole-store": {
+      "count": 2
+    }
+  },
+  "src/renderer/src/components/command-palette.tsx": {
+    "complexity": {
+      "count": 1
+    },
+    "local/no-whole-store": {
+      "count": 3
+    }
+  },
+  "src/renderer/src/components/dialogs/ReloadWindowDialog.tsx": {
+    "local/no-whole-store": {
+      "count": 1
+    }
+  },
+  "src/renderer/src/components/dialogs/UpdateAvailableDialog.tsx": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/renderer/src/components/note-editor.tsx": {
+    "complexity": {
+      "count": 1
+    },
+    "local/no-whole-store": {
+      "count": 2
+    },
+    "max-lines": {
+      "count": 1
+    }
+  },
+  "src/renderer/src/components/note-list.tsx": {
+    "local/no-whole-store": {
+      "count": 2
+    }
+  },
+  "src/renderer/src/components/settings/KeyFilePanel.tsx": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/renderer/src/components/settings/SecurityPanel.tsx": {
+    "local/no-whole-store": {
+      "count": 1
+    }
+  },
+  "src/renderer/src/components/sidebar.tsx": {
+    "complexity": {
+      "count": 1
+    },
+    "local/no-whole-store": {
+      "count": 2
+    }
+  },
+  "src/renderer/src/components/tags/TagCreateModal.tsx": {
+    "local/no-whole-store": {
+      "count": 1
+    }
+  },
+  "src/renderer/src/components/tags/TagDeleteModal.tsx": {
+    "local/no-whole-store": {
+      "count": 2
+    }
+  },
+  "src/renderer/src/components/tags/TagFilter.tsx": {
+    "local/no-whole-store": {
+      "count": 1
+    }
+  },
+  "src/renderer/src/components/tags/TagSelector.tsx": {
+    "local/no-whole-store": {
+      "count": 1
+    }
+  },
+  "src/renderer/src/hooks/use-create-note.ts": {
+    "local/no-whole-store": {
+      "count": 2
+    }
+  },
+  "src/renderer/src/hooks/use-delete-note.ts": {
+    "local/no-whole-store": {
+      "count": 1
+    }
+  },
+  "src/renderer/src/hooks/use-duplicate-note.ts": {
+    "local/no-whole-store": {
+      "count": 2
+    }
+  },
+  "src/renderer/src/hooks/use-restore-note.ts": {
+    "local/no-whole-store": {
+      "count": 1
+    }
+  },
+  "src/renderer/src/hooks/use-toggle-pin.ts": {
+    "local/no-whole-store": {
+      "count": 1
+    }
+  },
+  "src/renderer/src/hooks/use-trash-note.ts": {
+    "local/no-whole-store": {
+      "count": 1
+    }
+  },
+  "src/renderer/src/lib/editor/live-preview.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-lines": {
+      "count": 1
+    }
+  },
+  "src/renderer/src/views/main.tsx": {
+    "local/no-whole-store": {
+      "count": 2
+    }
+  },
+  "src/renderer/src/views/setup.tsx": {
+    "local/no-whole-store": {
+      "count": 1
+    }
+  },
+  "src/renderer/src/views/unlock.tsx": {
+    "complexity": {
+      "count": 1
+    },
+    "local/no-whole-store": {
+      "count": 1
+    },
+    "max-lines": {
+      "count": 1
+    }
+  }
+}
