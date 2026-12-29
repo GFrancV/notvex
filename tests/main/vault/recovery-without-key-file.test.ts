@@ -213,6 +213,28 @@ describe('key-file vaults with a recovery key from an older version', () => {
     expect(await openVaultWithRecovery(vaultPath, mnemonic)).not.toBeNull()
   }, 60_000)
 
+  // Recovering in an older version with words that don't need the key file leaves a vault that
+  // opens with the password alone but still says it has a key file.
+  it("a key-file vault recovered in an older version without its key file opens with the password alone and isn't reported", async () => {
+    dir = mkdtempSync(join(tmpdir(), 'notvex-recovery-old-'))
+    const vaultPath = join(dir, 'v.nvx')
+    await createVault(vaultPath, PASSWORD, false, LIGHT_TIER)
+    const { mnemonic } = await configureKeyFile(PASSWORD, randomBytes(32))
+    await closeVault()
+    await openVaultWithRecovery(vaultPath, mnemonic)
+    await rotateVaultCredentials(NEW_PASSWORD)
+    await dbRun(getDb(), 'UPDATE vault_meta SET has_key_file = 1 WHERE id = 1')
+    await closeVault()
+
+    expect(await openVault(vaultPath, NEW_PASSWORD)).not.toBeNull()
+
+    expect(await recoveryKeyNeedsReissue()).toBe(false)
+    expect(getHasKeyFileFromOpenVault()).toBe(false)
+    await changePassword(NEW_PASSWORD, PASSWORD)
+    await closeVault()
+    expect(await openVault(vaultPath, PASSWORD)).not.toBeNull()
+  }, 60_000)
+
   it('a vault without a key file is never reported, whatever its marker', async () => {
     dir = mkdtempSync(join(tmpdir(), 'notvex-recovery-old-'))
     const vaultPath = join(dir, 'v.nvx')

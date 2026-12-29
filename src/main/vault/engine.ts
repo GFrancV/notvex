@@ -488,16 +488,13 @@ export async function openVault(
     await applyKey(database, auth.masterKey)
     await runMigrations(database, onSchemaMigrationNeeded)
 
-    const meta = await dbGet<{ has_key_file: number }>(
-      database,
-      'SELECT has_key_file FROM vault_meta WHERE id = 1'
-    )
-
     db = database
     masterKey = storeKey(auth.masterKey) // zeros auth.masterKey
     currentVaultPath = filePath
     currentMetadata = metadata
-    currentHasKeyFile = (meta?.has_key_file ?? 0) === 1
+    // Not vault_meta.has_key_file: a recovery in an older version can leave it at 1 on a vault
+    // whose key no longer uses one. The key just verified, so what was passed is what it needs.
+    currentHasKeyFile = keyFileContents !== undefined
     tempDbPath = tmp
     return { maj: metadata.versionMaj, min: metadata.versionMin }
   } catch (err) {
