@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { createElement } from 'react'
 
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const VAULT = '/vaults/main.nvx'
@@ -92,5 +92,37 @@ describe('Unlock recovery mode', () => {
     )
 
     expect(notvex.shell.openExternal).toHaveBeenCalledExactlyOnceWith(RECOVERY_KEY_DOCS_URL)
+  })
+
+  it('drops the explanation and link after going back to unlock', async () => {
+    render(createElement(Unlock), { wrapper: TooltipProvider })
+    await waitFor(() => expect(notvex.vault.getUnlockThrottleStatus).toHaveBeenCalled())
+    fireEvent.click(screen.getByRole('button', { name: /Use recovery key/ }))
+    fireEvent.change(screen.getByLabelText('Recovery phrase'), { target: { value: WORDS } })
+    fireEvent.click(screen.getByRole('button', { name: 'Recover access' }))
+    await screen.findByRole('button', { name: /About recovery keys/ })
+
+    fireEvent.click(screen.getByRole('button', { name: /Back to unlock/ }))
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.queryByRole('button', { name: /About recovery keys/ })).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: /Use recovery key/ }))
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.queryByRole('button', { name: /About recovery keys/ })).toBeNull()
+  })
+
+  it('drops the explanation and link when another vault is opened', async () => {
+    render(createElement(Unlock), { wrapper: TooltipProvider })
+    await waitFor(() => expect(notvex.vault.getUnlockThrottleStatus).toHaveBeenCalled())
+    fireEvent.click(screen.getByRole('button', { name: /Use recovery key/ }))
+    fireEvent.change(screen.getByLabelText('Recovery phrase'), { target: { value: WORDS } })
+    fireEvent.click(screen.getByRole('button', { name: 'Recover access' }))
+    await screen.findByRole('button', { name: /About recovery keys/ })
+
+    act(() => useVaultStore.setState({ pendingOpenVaultPath: '/vaults/other.nvx' }))
+
+    fireEvent.click(await screen.findByRole('button', { name: /Use recovery key/ }))
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.queryByRole('button', { name: /About recovery keys/ })).toBeNull()
   })
 })
