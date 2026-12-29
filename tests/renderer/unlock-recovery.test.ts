@@ -10,6 +10,7 @@ const WORDS = Array.from({ length: 24 }, (_, i) => `word${i}`).join(' ')
 vi.mock('@/lib/ipc', () => ({
   notvex: {
     app: { isDev: vi.fn().mockResolvedValue({ success: true, data: false }) },
+    shell: { openExternal: vi.fn() },
     vault: {
       getUnlockThrottleStatus: vi.fn().mockResolvedValue({
         success: true,
@@ -22,6 +23,7 @@ vi.mock('@/lib/ipc', () => ({
 }))
 
 const { Unlock } = await import('@/views/unlock')
+const { RECOVERY_KEY_DOCS_URL } = await import('@/lib/links')
 const { notvex } = await import('@/lib/ipc')
 const { useVaultStore } = await import('@/store/vault.store')
 const { usePrefsStore } = await import('@/store/prefs.store')
@@ -49,5 +51,46 @@ describe('Unlock recovery mode', () => {
     await waitFor(() =>
       expect(notvex.vault.openWithRecovery).toHaveBeenCalledExactlyOnceWith(VAULT, WORDS)
     )
+  })
+
+  it('says a key file from an older version may be why the words are refused', async () => {
+    render(createElement(Unlock), { wrapper: TooltipProvider })
+    await waitFor(() => expect(notvex.vault.getUnlockThrottleStatus).toHaveBeenCalled())
+    fireEvent.click(screen.getByRole('button', { name: /Use recovery key/ }))
+    fireEvent.change(screen.getByLabelText('Recovery phrase'), { target: { value: WORDS } })
+    fireEvent.click(screen.getByRole('button', { name: 'Recover access' }))
+
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      "Couldn't open the vault with these words. Check them for typos. If this vault used a key file when the recovery key was created in an older version, the words alone won't open it."
+    )
+  })
+
+  it('offers no key file explanation when recovery fails for another reason', async () => {
+    vi.mocked(notvex.vault.openWithRecovery).mockResolvedValueOnce({
+      success: false,
+      error: "Couldn't read the vault file"
+    })
+    render(createElement(Unlock), { wrapper: TooltipProvider })
+    await waitFor(() => expect(notvex.vault.getUnlockThrottleStatus).toHaveBeenCalled())
+    fireEvent.click(screen.getByRole('button', { name: /Use recovery key/ }))
+    fireEvent.change(screen.getByLabelText('Recovery phrase'), { target: { value: WORDS } })
+    fireEvent.click(screen.getByRole('button', { name: 'Recover access' }))
+
+    expect((await screen.findByRole('alert')).textContent).toBe("Couldn't read the vault file")
+    expect(screen.queryByRole('button', { name: /About recovery keys/ })).toBeNull()
+  })
+
+  it('opens the recovery key documentation from the refused words error', async () => {
+    render(createElement(Unlock), { wrapper: TooltipProvider })
+    await waitFor(() => expect(notvex.vault.getUnlockThrottleStatus).toHaveBeenCalled())
+    fireEvent.click(screen.getByRole('button', { name: /Use recovery key/ }))
+    fireEvent.change(screen.getByLabelText('Recovery phrase'), { target: { value: WORDS } })
+    fireEvent.click(screen.getByRole('button', { name: 'Recover access' }))
+
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'About recovery keys (opens in your browser)' })
+    )
+
+    expect(notvex.shell.openExternal).toHaveBeenCalledExactlyOnceWith(RECOVERY_KEY_DOCS_URL)
   })
 })
