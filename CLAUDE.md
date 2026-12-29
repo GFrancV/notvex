@@ -26,7 +26,6 @@ pnpm depcruise      # IPC/vault boundary check (.dependency-cruiser.cjs)
 pnpm test           # Vitest, all tests (test:watch for watch mode)
 pnpm test:<area>    # One folder under tests/: main, vault, db, ipc, app, preload, renderer
 pnpm test:coverage  # Vitest with coverage
-pnpm doctor         # react-doctor scan (doctor:staged for staged files only)
 pnpm check:fast     # typecheck + lint — edit loop
 pnpm check          # validate + depcruise + test — run before calling work done
 pnpm check:full     # check + coverage — review
