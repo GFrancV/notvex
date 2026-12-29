@@ -86,8 +86,28 @@ describe('RecoveryKeyUnconfirmedDialog', () => {
     await click('Done')
 
     expect(ipc.confirmRecoverySaved).toHaveBeenCalledOnce()
-    expect(screen.queryByText(TITLE)).toBeNull()
+    expect(screen.queryByText('word23')).toBeNull()
     expect(useUiStore.getState().settingsLocked).toBe(false)
+  })
+
+  it('titles the words step "Save your new recovery key" and drops the "never confirmed" explanation', async () => {
+    await renderDialog()
+
+    await generate()
+
+    expect(screen.getByRole('dialog', { name: 'Save your new recovery key' })).toBeTruthy()
+    expect(screen.queryByText(TITLE)).toBeNull()
+    expect(screen.queryByText(/closed before you confirmed/)).toBeNull()
+  })
+
+  it('shows the words step from the top, even if the form was scrolled down', async () => {
+    await renderDialog()
+    const dialog = screen.getByRole('dialog')
+    dialog.scrollTop = 33
+
+    await generate()
+
+    expect(dialog.scrollTop).toBe(0)
   })
 
   it('cannot be left while the new words are on screen', async () => {
@@ -181,6 +201,19 @@ describe('RecoveryKeyUnconfirmedDialog for a recovery key that still needs the k
     expect(ipc.regenerateRecoveryKey).toHaveBeenCalledExactlyOnceWith('my password 123', KEY_FILE)
     expect(screen.getByText('word23')).toBeTruthy()
     expect(screen.getByText(/These 24 words alone open your vault/)).toBeTruthy()
+  })
+
+  it('once replaced, a key-file era key is no longer described as needing replacement', async () => {
+    await renderDialog()
+
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'my password 123' } })
+    await click('Browse')
+    await screen.findByText('my.key')
+    await click('Generate new recovery key')
+
+    expect(screen.getByRole('dialog', { name: 'Save your new recovery key' })).toBeTruthy()
+    expect(screen.queryByText('Your recovery key needs to be replaced')).toBeNull()
+    expect(screen.queryByText(/Until you replace it/)).toBeNull()
   })
 
   it('explains the replacement even when the last key was also never confirmed', async () => {

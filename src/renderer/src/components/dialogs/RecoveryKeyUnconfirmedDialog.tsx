@@ -38,6 +38,12 @@ const COPY = {
   }
 } as const
 
+// The words replace the form inside the same scroller, which would keep the form's offset.
+// Module-level so React calls it only when the words mount.
+const scrollDialogToTop = (words: HTMLDivElement | null): void => {
+  if (words?.parentElement) words.parentElement.scrollTop = 0
+}
+
 // Mounted with Main, so it asks once per unlock and comes back on every unlock until the user
 // confirms a key, or gets one that doesn't need the key file.
 export function RecoveryKeyUnconfirmedDialog(): ReactNode {
@@ -101,11 +107,17 @@ export function RecoveryKeyUnconfirmedDialog(): ReactNode {
 
   return (
     <Dialog open={open} onOpenChange={(next) => (locked && !next ? undefined : setOpen(next))}>
-      <DialogContent>
+      {/* The words step has no description: RecoveryKeyStep's warning already explains it. */}
+      <DialogContent
+        className="max-h-[85vh] overflow-y-auto"
+        {...(mnemonic !== '' && { 'aria-describedby': undefined })}
+      >
         <DialogHeader>
-          <DialogTitle>{COPY[reason].title}</DialogTitle>
+          <DialogTitle>
+            {mnemonic === '' ? COPY[reason].title : 'Save your new recovery key'}
+          </DialogTitle>
         </DialogHeader>
-        <DialogDescription>{COPY[reason].description}</DialogDescription>
+        {mnemonic === '' && <DialogDescription>{COPY[reason].description}</DialogDescription>}
 
         {mnemonic === '' ? (
           <div className="space-y-4">
@@ -165,7 +177,7 @@ export function RecoveryKeyUnconfirmedDialog(): ReactNode {
             </DialogFooter>
           </div>
         ) : (
-          <div className="space-y-4">
+          <div ref={scrollDialogToTop} className="space-y-4">
             <RecoveryKeyStep
               mnemonic={mnemonic}
               context={KEY_REPLACED}
