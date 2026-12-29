@@ -38,6 +38,12 @@ const COPY = {
   }
 } as const
 
+// The words replace the form inside the same scroller, which would keep the form's offset.
+// Module-level so React calls it only when the words mount.
+const scrollDialogToTop = (words: HTMLDivElement | null): void => {
+  if (words?.parentElement) words.parentElement.scrollTop = 0
+}
+
 // Mounted with Main, so it asks once per unlock and comes back on every unlock until the user
 // confirms a key, or gets one that doesn't need the key file.
 export function RecoveryKeyUnconfirmedDialog(): ReactNode {
@@ -171,7 +177,7 @@ export function RecoveryKeyUnconfirmedDialog(): ReactNode {
             </DialogFooter>
           </div>
         ) : (
-          <div className="space-y-4">
+          <div ref={scrollDialogToTop} className="space-y-4">
             <RecoveryKeyStep
               mnemonic={mnemonic}
               context={KEY_REPLACED}

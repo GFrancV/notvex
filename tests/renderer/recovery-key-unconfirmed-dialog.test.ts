@@ -100,6 +100,16 @@ describe('RecoveryKeyUnconfirmedDialog', () => {
     expect(screen.queryByText(/closed before you confirmed/)).toBeNull()
   })
 
+  it('shows the words step from the top, even if the form was scrolled down', async () => {
+    await renderDialog()
+    const dialog = screen.getByRole('dialog')
+    dialog.scrollTop = 33
+
+    await generate()
+
+    expect(dialog.scrollTop).toBe(0)
+  })
+
   it('cannot be left while the new words are on screen', async () => {
     await renderDialog()
     await generate()
