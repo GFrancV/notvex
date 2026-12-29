@@ -6,6 +6,7 @@ import { toast } from 'sonner'
 import { AppLogo } from '@/components/AppLogo'
 import { KeyFileInput } from '@/components/KeyFileInput'
 import { PasswordInput } from '@/components/PasswordInput'
+import { RecoveryDocsLink } from '@/components/RecoveryDocsLink'
 import { UnopenableVault } from '@/components/UnopenableVault'
 import { VaultMenu } from '@/components/VaultMenu'
 import { Badge } from '@/components/ui/badge'
@@ -26,6 +27,9 @@ import { useVaultStore } from '@/store/vault.store'
 import type { UnlockThrottleStatus } from '@shared/types'
 
 type UnlockMode = 'password' | 'recovery'
+
+const WORDS_REFUSED =
+  "Couldn't open the vault with these words. Check them for typos. If this vault used a key file when the recovery key was created in an older version, the words alone won't open it."
 
 export function Unlock(): ReactNode {
   const isDev = useIsDev()
@@ -207,7 +211,10 @@ export function Unlock(): ReactNode {
     setLoading(true)
     dismissRefusal()
     try {
-      const res = await notvex.vault.openWithRecovery(vaultPath, mnemonic.trim())
+      const res = await notvex.vault.openWithRecovery(
+        vaultPath,
+        mnemonic.trim().toLowerCase().split(/\s+/).join(' ')
+      )
       if (!res.success) {
         // A declined prompt, not a credential failure — see handleUnlockVault.
         if (res.error === 'MIGRATION_CANCELLED' || res.error === 'DEV_BUILD_WARNING_CANCELLED')
@@ -217,7 +224,7 @@ export function Unlock(): ReactNode {
         return
       }
       if (res.data === null) {
-        setError('Invalid recovery key.')
+        setError(WORDS_REFUSED)
         focusInput()
         return
       }
@@ -476,6 +483,7 @@ export function Unlock(): ReactNode {
                 </Field>
 
                 <FieldError>{error}</FieldError>
+                {error === WORDS_REFUSED && <RecoveryDocsLink />}
 
                 <Button
                   className="w-full"

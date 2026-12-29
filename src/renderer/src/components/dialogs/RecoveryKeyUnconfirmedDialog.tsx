@@ -1,9 +1,9 @@
-import { ExternalLinkIcon } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 
 import { FieldErrorSlot } from '@/components/FieldErrorSlot'
 import { KeyFileInput } from '@/components/KeyFileInput'
 import { PasswordInput } from '@/components/PasswordInput'
+import { RecoveryDocsLink } from '@/components/RecoveryDocsLink'
 import { KEY_REPLACED, RecoveryKeyStep } from '@/components/RecoveryKeyStep'
 import { Button } from '@/components/ui/button'
 import {
@@ -18,7 +18,6 @@ import { Field, FieldError, FieldLabel } from '@/components/ui/field'
 import { Spinner } from '@/components/ui/spinner'
 import { useFieldErrors } from '@/hooks/use-field-errors'
 import { notvex } from '@/lib/ipc'
-import { RECOVERY_KEY_DOCS_URL } from '@/lib/links'
 import { useUiStore } from '@/store/ui.store'
 
 // Both cases replace the recovery key the same way; only the explanation differs.
@@ -150,17 +149,7 @@ export function RecoveryKeyUnconfirmedDialog(): ReactNode {
               </Field>
             )}
             <FieldError>{error}</FieldError>
-            {reason === 'reissue' && (
-              <Button
-                variant="link"
-                className="-mt-4 flex h-auto w-fit gap-1 p-0 font-normal has-[>svg]:px-0"
-                aria-label="About recovery keys (opens in your browser)"
-                onClick={() => void notvex.shell.openExternal(RECOVERY_KEY_DOCS_URL)}
-              >
-                About recovery keys
-                <ExternalLinkIcon className="size-3" aria-hidden />
-              </Button>
-            )}
+            {reason === 'reissue' && <RecoveryDocsLink />}
             <DialogFooter>
               <Button variant="ghost" disabled={loading} onClick={() => setOpen(false)}>
                 Later
