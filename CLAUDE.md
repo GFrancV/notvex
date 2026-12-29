@@ -19,6 +19,7 @@ pnpm build:linux    # Linux installer
 pnpm typecheck      # Type-check main + preload + renderer
 pnpm lint           # ESLint (zero warnings allowed)
 pnpm lint:fix       # ESLint with auto-fix
+pnpm lint:prune     # Drop entries for fixed problems from eslint-suppressions.json
 pnpm format         # Prettier format (TS, CSS, JSON)
 pnpm format:check   # Check formatting without writing
 pnpm validate       # typecheck + lint + format:check
@@ -27,8 +28,7 @@ pnpm test           # Vitest, all tests (test:watch for watch mode)
 pnpm test:<area>    # One folder under tests/: main, vault, db, ipc, app, preload, renderer
 pnpm test:coverage  # Vitest with coverage
 pnpm check:fast     # typecheck + lint — edit loop
-pnpm check          # validate + depcruise + test — run before calling work done
-pnpm check:full     # check + coverage — review
+pnpm check          # validate + depcruise + tests with coverage — run before calling work done
 ```
 
 `pnpm check` is the before-done gate. Test rules and the coverage floor are in [`CONTRIBUTING.md` § Tests](./CONTRIBUTING.md#tests).
@@ -61,7 +61,7 @@ The project uses electron-vite with three separate build targets. Directories ar
 
 **`src/shared/types.ts`** — TypeScript types shared across all three processes.
 
-**`tests/`** — Vitest tests, one folder per area mirroring `src/`: `tests/main/{vault,ipc,app}/` (`tests/main/vault/db/` for the database), `tests/preload/` and `tests/eslint-rules/` run in node, `tests/renderer/` in jsdom. One file per topic, not per module. Never colocate tests in `src/`. Placement and typecheck rules: [`CONTRIBUTING.md` § Tests](./CONTRIBUTING.md#tests).
+**`tests/`** — Vitest tests, one folder per area mirroring `src/`: `tests/main/{vault,ipc,app}/` (`tests/main/vault/db/` for the database), `tests/preload/`, `tests/eslint-rules/`, `tests/depcruise/` and `tests/scripts/` run in node, `tests/renderer/` in jsdom. One file per topic, not per module. Never colocate tests in `src/`. Placement and typecheck rules: [`CONTRIBUTING.md` § Tests](./CONTRIBUTING.md#tests).
 
 ### IPC Pattern
 
@@ -97,6 +97,20 @@ All renderer↔main communication goes through IPC:
   - ❌ `// Failure point the issue's literal suggested diff did NOT cover (#24)…`
   - Enforced by `pnpm lint` (`local/no-history-comments`); narrative and duplication aren't
     machine-checkable, so they're on you.
+
+## Design rules
+
+- **Never split code to meet a number.** Extract when the piece has a responsibility of its own
+  that you can name, or more than one consumer. A helper with one consumer stays in that
+  consumer's file.
+- **Read only what you use from a store:** `useVaultStore((s) => s.notes)`, or `useShallow` for
+  several values.
+- **Don't store what can be derived** from other state or props; compute it where it's used.
+- **Reuse before repeating:** look for an existing hook, component or helper first.
+- **Limits** (`pnpm lint`, `src/` except `components/ui/`): complexity 15 per function, 400 lines
+  of code per file. If meeting one would make the code worse, say why on the spot
+  (`// eslint-disable-next-line complexity -- reason`, or `/* eslint-disable max-lines -- reason */`
+  at the top of the file). This is only for those two limits, never for a security rule.
 
 ---
 

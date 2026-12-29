@@ -14,3 +14,4 @@ build/icon.*
 !build/icon.png
 .claude/
 *.nvx*
+.vitest-reports/

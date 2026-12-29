@@ -53,6 +53,11 @@ jobs:
         if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         run: pnpm commitlint --from ${{ github.event.pull_request.base.sha }} --to ${{ github.event.pull_request.head.sha }}
 
+      # Warnings only: a reviewer sees each new exception, and decides
+      - name: Lint exceptions
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        run: pnpm tsx scripts/report-exceptions.ts ${{ github.event.pull_request.base.sha }} ${{ github.event.pull_request.head.sha }}
+
   test:
     # @journeyapps/sqlcipher's binding needs libssl1.1
     runs-on: ubuntu-22.04
@@ -75,7 +80,42 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Test
-        run: pnpm test --shard=${{ matrix.shard }}/3
+        run: pnpm test:coverage --shard=${{ matrix.shard }}/3 --reporter=default --reporter=blob
+
+      - name: Upload shard results
+        uses: actions/upload-artifact@v4
+        with:
+          name: vitest-blob-${{ matrix.shard }}
+          path: .vitest-reports/
+          include-hidden-files: true
+          retention-days: 7
+
+  coverage:
+    needs: [test]
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Download shard results
+        uses: actions/download-artifact@v4
+        with:
+          pattern: vitest-blob-*
+          path: .vitest-reports
+          merge-multiple: true
+
+      - name: Coverage floor
+        run: pnpm test:coverage --merge-reports
 
   build:
     runs-on: ${{ matrix.os }}
@@ -103,7 +143,7 @@ jobs:
   # Named `validate` because that is the required status check in the main ruleset
   validate:
     if: always()
-    needs: [static, test, build]
+    needs: [static, test, coverage, build]
     runs-on: ubuntu-latest
     steps:
       - name: Fail if any job did not succeed
