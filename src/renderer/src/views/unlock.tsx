@@ -6,6 +6,7 @@ import { toast } from 'sonner'
 import { AppLogo } from '@/components/AppLogo'
 import { KeyFileInput } from '@/components/KeyFileInput'
 import { PasswordInput } from '@/components/PasswordInput'
+import { RecoveryDocsLink } from '@/components/RecoveryDocsLink'
 import { UnopenableVault } from '@/components/UnopenableVault'
 import { VaultMenu } from '@/components/VaultMenu'
 import { Badge } from '@/components/ui/badge'
@@ -19,7 +20,6 @@ import { useIsDev } from '@/hooks/use-is-dev'
 import { usePickVault } from '@/hooks/use-pick-vault'
 import { openBugReport } from '@/lib/bug-report'
 import { notvex } from '@/lib/ipc'
-import { RECOVERY_KEY_DOCS_URL } from '@/lib/links'
 import { vaultFolderAndName } from '@/lib/utils'
 import type { VaultFileProblem } from '@/lib/vault-file-problem'
 import { usePrefsStore } from '@/store/prefs.store'
@@ -480,17 +480,7 @@ export function Unlock(): ReactNode {
                 </Field>
 
                 <FieldError>{error}</FieldError>
-                {error === WORDS_REFUSED && (
-                  <Button
-                    variant="link"
-                    className="-mt-4 flex h-auto w-fit gap-1 p-0 font-normal has-[>svg]:px-0"
-                    aria-label="About recovery keys (opens in your browser)"
-                    onClick={() => void notvex.shell.openExternal(RECOVERY_KEY_DOCS_URL)}
-                  >
-                    About recovery keys
-                    <ExternalLinkIcon className="size-3" aria-hidden />
-                  </Button>
-                )}
+                {error === WORDS_REFUSED && <RecoveryDocsLink />}
 
                 <Button
                   className="w-full"
