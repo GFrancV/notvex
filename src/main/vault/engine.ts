@@ -290,12 +290,18 @@ export function getHasKeyFileFromOpenVault(): boolean {
   return currentHasKeyFile
 }
 
-// Older versions wrote 1 to vault_meta.version and bound the recovery key to the key file; every
-// recovery key issued while a key file is set writes 2, since it comes from the words alone.
+// Stored in vault_meta.version when a recovery key that works without the key file is issued.
+// Older versions bind the recovery key to the key file and never touch that column, but every
+// credential change picks a new salt, so a mark that doesn't match the salt means one of them
+// replaced the key. 6 bytes is the most a JS number holds exactly.
+function recoveryKeyMark(salt: Buffer): number {
+  return salt.readUIntBE(0, 6)
+}
+
 export async function recoveryKeyNeedsReissue(): Promise<boolean> {
-  if (!db || !currentHasKeyFile) return false
+  if (!db || !currentMetadata || !currentHasKeyFile) return false
   const meta = await dbGet<{ version: number }>(db, 'SELECT version FROM vault_meta WHERE id = 1')
-  return (meta?.version ?? 1) < 2
+  return meta?.version !== recoveryKeyMark(currentMetadata.kdfInput.salt)
 }
 
 // An older vault can sit on a tier outside KDF_LEVELS, so the id is returned with its parameters.
@@ -482,16 +488,13 @@ export async function openVault(
     await applyKey(database, auth.masterKey)
     await runMigrations(database, onSchemaMigrationNeeded)
 
-    const meta = await dbGet<{ has_key_file: number }>(
-      database,
-      'SELECT has_key_file FROM vault_meta WHERE id = 1'
-    )
-
     db = database
     masterKey = storeKey(auth.masterKey) // zeros auth.masterKey
     currentVaultPath = filePath
     currentMetadata = metadata
-    currentHasKeyFile = (meta?.has_key_file ?? 0) === 1
+    // Not vault_meta.has_key_file: a recovery in an older version can leave it at 1 on a vault
+    // whose key no longer uses one. The key just verified, so what was passed is what it needs.
+    currentHasKeyFile = keyFileContents !== undefined
     tempDbPath = tmp
     return { maj: metadata.versionMaj, min: metadata.versionMin }
   } catch (err) {
@@ -719,7 +722,9 @@ async function doChangePassword(
 
       await dbRun(db, 'BEGIN TRANSACTION')
       try {
-        await dbRun(db, 'UPDATE vault_meta SET version = 2 WHERE id = 1')
+        await dbRun(db, 'UPDATE vault_meta SET version = ? WHERE id = 1', [
+          recoveryKeyMark(newSalt)
+        ])
         await reencryptNotes(masterKey, newRawKey)
         await dbRun(db, 'COMMIT')
       } catch (txErr) {
@@ -997,7 +1002,9 @@ async function doConfigureKeyFile(
 
       await dbRun(db, 'BEGIN TRANSACTION')
       try {
-        await dbRun(db, 'UPDATE vault_meta SET has_key_file = 1, version = 2 WHERE id = 1')
+        await dbRun(db, 'UPDATE vault_meta SET has_key_file = 1, version = ? WHERE id = 1', [
+          recoveryKeyMark(newSalt)
+        ])
         await reencryptNotes(masterKey, newRawKey)
         await dbRun(db, 'COMMIT')
       } catch (txErr) {
