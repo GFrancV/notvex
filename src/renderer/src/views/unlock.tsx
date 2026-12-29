@@ -211,7 +211,10 @@ export function Unlock(): ReactNode {
     setLoading(true)
     dismissRefusal()
     try {
-      const res = await notvex.vault.openWithRecovery(vaultPath, mnemonic.trim())
+      const res = await notvex.vault.openWithRecovery(
+        vaultPath,
+        mnemonic.trim().toLowerCase().split(/\s+/).join(' ')
+      )
       if (!res.success) {
         // A declined prompt, not a credential failure — see handleUnlockVault.
         if (res.error === 'MIGRATION_CANCELLED' || res.error === 'DEV_BUILD_WARNING_CANCELLED')

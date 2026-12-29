@@ -125,4 +125,17 @@ describe('Unlock recovery mode', () => {
     expect(screen.queryByRole('alert')).toBeNull()
     expect(screen.queryByRole('button', { name: /About recovery keys/ })).toBeNull()
   })
+
+  it('accepts the words whatever their spacing and capitals', async () => {
+    render(createElement(Unlock), { wrapper: TooltipProvider })
+    await waitFor(() => expect(notvex.vault.getUnlockThrottleStatus).toHaveBeenCalled())
+    fireEvent.click(screen.getByRole('button', { name: /Use recovery key/ }))
+    const typed = `  ${WORDS.replace('word0 word1 ', 'Word0\nWORD1  ')}\n`
+    fireEvent.change(screen.getByLabelText('Recovery phrase'), { target: { value: typed } })
+    fireEvent.click(screen.getByRole('button', { name: 'Recover access' }))
+
+    await waitFor(() =>
+      expect(notvex.vault.openWithRecovery).toHaveBeenCalledExactlyOnceWith(VAULT, WORDS)
+    )
+  })
 })
