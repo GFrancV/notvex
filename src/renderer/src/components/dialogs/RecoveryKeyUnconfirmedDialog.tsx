@@ -101,11 +101,14 @@ export function RecoveryKeyUnconfirmedDialog(): ReactNode {
 
   return (
     <Dialog open={open} onOpenChange={(next) => (locked && !next ? undefined : setOpen(next))}>
-      <DialogContent>
+      {/* The words step has no description: RecoveryKeyStep's warning already explains it. */}
+      <DialogContent {...(mnemonic !== '' && { 'aria-describedby': undefined })}>
         <DialogHeader>
-          <DialogTitle>{COPY[reason].title}</DialogTitle>
+          <DialogTitle>
+            {mnemonic === '' ? COPY[reason].title : 'Save your new recovery key'}
+          </DialogTitle>
         </DialogHeader>
-        <DialogDescription>{COPY[reason].description}</DialogDescription>
+        {mnemonic === '' && <DialogDescription>{COPY[reason].description}</DialogDescription>}
 
         {mnemonic === '' ? (
           <div className="space-y-4">
