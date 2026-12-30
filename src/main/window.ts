@@ -69,10 +69,15 @@ export function createWindow(takePendingVault: () => PendingVault | null): Brows
   const showOnce = (): void => {
     clearTimeout(firstShowFallback)
     win.off('ready-to-show', showOnce)
+    win.webContents.off('did-finish-load', showOnce)
     win.show()
   }
   const firstShowFallback = setTimeout(showOnce, FIRST_SHOW_FALLBACK_MS)
   win.once('ready-to-show', showOnce)
+  // On Wayland, ready-to-show often never fires for a hidden window
+  if (isLinux && app.commandLine.getSwitchValue('ozone-platform') === 'wayland') {
+    win.webContents.once('did-finish-load', showOnce)
+  }
 
   if (!app.isPackaged) {
     win.setTitle('Notvex - Dev')
