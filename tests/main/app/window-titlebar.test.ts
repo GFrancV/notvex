@@ -23,7 +23,7 @@ vi.mock('electron', async () => {
     close = vi.fn()
   }
   return {
-    app: { isPackaged: true },
+    app: { isPackaged: true, commandLine: { getSwitchValue: () => '' } },
     BrowserWindow: MockBrowserWindow,
     powerMonitor: new EventEmitter()
   }

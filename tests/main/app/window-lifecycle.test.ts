@@ -7,6 +7,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 // again when the window closes, or listeners pile up still pointing at dead
 // windows.
 
+const ozone = vi.hoisted(() => ({ platform: '' }))
+
 vi.mock('electron', async () => {
   const { EventEmitter } = await import('node:events')
   class MockBrowserWindow extends EventEmitter {
@@ -28,7 +30,7 @@ vi.mock('electron', async () => {
     show = vi.fn()
   }
   return {
-    app: { isPackaged: true },
+    app: { isPackaged: true, commandLine: { getSwitchValue: () => ozone.platform } },
     BrowserWindow: MockBrowserWindow,
     powerMonitor: new EventEmitter()
   }
@@ -544,6 +546,53 @@ describe('createWindow: first show', () => {
 
     expect(win.show).toHaveBeenCalledTimes(1)
   })
+
+  // window.ts reads process.platform when it loads
+  async function createWindowOn(
+    platform: NodeJS.Platform,
+    ozonePlatform: string
+  ): Promise<Electron.BrowserWindow> {
+    ozone.platform = ozonePlatform
+    const realPlatform = Object.getOwnPropertyDescriptor(process, 'platform')!
+    Object.defineProperty(process, 'platform', { value: platform })
+    vi.resetModules()
+    const { createWindow } = await import('@main/window')
+    Object.defineProperty(process, 'platform', realPlatform)
+    return createWindow(() => null)
+  }
+
+  it('shows the window once the page loads on Linux with Wayland', async () => {
+    const win = await createWindowOn('linux', 'wayland')
+
+    win.webContents.emit('did-finish-load')
+
+    expect(win.show).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows the window only once on Wayland when ready-to-show, the load and a reload all arrive', async () => {
+    const win = await createWindowOn('linux', 'wayland')
+
+    win.emit('ready-to-show')
+    win.webContents.emit('did-finish-load')
+    win.webContents.emit('did-finish-load')
+
+    expect(win.show).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['linux', 'x11'],
+    ['win32', 'wayland'],
+    ['darwin', 'wayland']
+  ] as const)(
+    "doesn't show the window on page load on %s with --ozone-platform=%s",
+    async (platform, ozonePlatform) => {
+      const win = await createWindowOn(platform, ozonePlatform)
+
+      win.webContents.emit('did-finish-load')
+
+      expect(win.show).not.toHaveBeenCalled()
+    }
+  )
 
   it("shows the window anyway when ready-to-show doesn't arrive in time", () => {
     vi.useFakeTimers()
